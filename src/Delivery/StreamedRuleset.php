@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Ropia\Delivery;
 
 use Ropia\RopiaError;
-use Ropia\Ruleset\Document;
 use Ropia\Ruleset\Patch;
 use Ropia\Ruleset\RulesetError;
 use Ropia\Settings;
@@ -65,7 +64,13 @@ final class StreamedRuleset
     {
         switch ($event->event) {
             case 'ruleset':
-                $this->take($this->read($event->data));
+                // Off while this is read, and on again once it is: a document
+                // that cannot be read means the next stream must start from a
+                // whole one, not from a patch onto a version this process
+                // never managed to hold.
+                $this->resume = false;
+                $this->take(Incoming::document($event->data));
+                $this->resume = true;
 
                 return null;
             case 'ruleset-available':
@@ -161,24 +166,6 @@ final class StreamedRuleset
         $this->resume = false;
 
         return 0;
-    }
-
-    /**
-     * @return array<string, mixed>
-     * @throws RopiaError If the ruleset cannot be read or is not the content
-     * its checksum was taken over.
-     */
-    private function read(string $text): array
-    {
-        try {
-            return Document::parse($text);
-        } catch (RulesetError $refusal) {
-            // The next stream starts from a whole document rather than a patch
-            // onto a version this process never managed to hold.
-            $this->resume = false;
-
-            throw new RopiaError('RULESET_REJECTED', $refusal->getMessage(), cause: $refusal);
-        }
     }
 
     /**
