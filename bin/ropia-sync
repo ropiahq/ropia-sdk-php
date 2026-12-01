@@ -54,7 +54,10 @@ try {
         environment: setting('ROPIA_ENVIRONMENT'),
         updates: 'stream',
         storeDirectory: setting('ROPIA_STORE_DIR'),
-        reportUsage: false,
+        // This command evaluates nothing itself. It reports what the workers
+        // beside it counted, which is the one process that can do it without
+        // anybody waiting.
+        reportUsage: setting('ROPIA_REPORT_USAGE', 'yes') !== 'no',
     ));
 } catch (InvalidArgumentException $refusal) {
     say($refusal->getMessage());
@@ -72,6 +75,9 @@ if (function_exists('pcntl_async_signals')) {
 }
 
 say('holding the stream. The ruleset is kept where this application reads it.');
+if (setting('ROPIA_REPORT_USAGE', 'yes') === 'no') {
+    say('not reporting usage, because ROPIA_REPORT_USAGE is no.');
+}
 $version = null;
 while (!$stopping) {
     $ropia->listen(1.0);
