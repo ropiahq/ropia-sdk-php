@@ -1,0 +1,92 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+namespace Ropia\Sync;
+
+use InvalidArgumentException;
+use Ropia\App;
+use Ropia\Options;
+use Ropia\Ropia;
+
+foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../tests/bootstrap.php'] as $loader) {
+    if (is_file($loader)) {
+        require $loader;
+        break;
+    }
+}
+
+/** Writes a line for whoever is reading the command's output. */
+function say(string $line): void
+{
+    fwrite(STDERR, gmdate('Y-m-d\TH:i:s\Z') . ' ropia-sync: ' . $line . "\n");
+}
+
+/**
+ * Reads a setting from the environment.
+ *
+ * @throws InvalidArgumentException If a required one is not set, naming it.
+ */
+function setting(string $name, ?string $fallback = null): ?string
+{
+    $value = getenv($name);
+    if (is_string($value) && $value !== '') {
+        return $value;
+    }
+    if ($fallback === null && in_array($name, ['ROPIA_CLIENT_ID', 'ROPIA_CLIENT_SECRET', 'ROPIA_APP_NAME'], true)) {
+        throw new InvalidArgumentException("$name is not set. ropia-sync needs ROPIA_CLIENT_ID, ROPIA_CLIENT_SECRET and ROPIA_APP_NAME.");
+    }
+
+    return $fallback;
+}
+
+try {
+    $ropia = new Ropia(new Options(
+        clientId: (string) setting('ROPIA_CLIENT_ID'),
+        clientSecret: (string) setting('ROPIA_CLIENT_SECRET'),
+        app: new App(
+            name: (string) setting('ROPIA_APP_NAME'),
+            instanceName: setting('ROPIA_INSTANCE_NAME'),
+            region: setting('ROPIA_REGION'),
+        ),
+        baseUrl: setting('ROPIA_BASE_URL'),
+        environment: setting('ROPIA_ENVIRONMENT'),
+        updates: 'stream',
+        storeDirectory: setting('ROPIA_STORE_DIR'),
+        reportUsage: false,
+    ));
+} catch (InvalidArgumentException $refusal) {
+    say($refusal->getMessage());
+    exit(2);
+}
+
+$stopping = false;
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    foreach ([SIGTERM, SIGINT] as $signal) {
+        pcntl_signal($signal, static function () use (&$stopping): void {
+            $stopping = true;
+        });
+    }
+}
+
+say('holding the stream. The ruleset is kept where this application reads it.');
+$version = null;
+while (!$stopping) {
+    $ropia->listen(1.0);
+    $status = $ropia->status();
+    if ($status->version !== $version) {
+        $version = $status->version;
+        say("ruleset version $version is now in use, published $status->publishedAt.");
+    }
+    if ($status->gaveUp) {
+        say('giving up: ' . ($status->lastError?->getMessage() ?? 'Ropia refused this credential.'));
+        say('Nothing will change until the credential or an option does. The ruleset already written keeps answering.');
+        $ropia->close();
+        exit(1);
+    }
+}
+
+$ropia->close();
+say('stopped. The ruleset already written keeps answering.');
