@@ -18,6 +18,8 @@ final class MemoryStore implements Store
 
     private int $quietSeconds = 0;
 
+    private ?Pool $pool = null;
+
     public function read(): ?Snapshot
     {
         return $this->held;
@@ -47,5 +49,11 @@ final class MemoryStore implements Store
     public function refreshFailed(): void
     {
         $this->quietUntil = microtime(true) + $this->quietSeconds;
+    }
+
+    /** This process is the whole pool, so its own proposal is what it reports. */
+    public function pool(string $proposedHostId): Pool
+    {
+        return $this->pool ??= new Pool($proposedHostId, microtime(true));
     }
 }
