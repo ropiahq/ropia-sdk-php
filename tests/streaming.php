@@ -13,7 +13,6 @@ use Ropia\Delivery\Store;
 use Ropia\Delivery\Stream;
 use Ropia\Delivery\StreamedRuleset;
 use Ropia\RopiaError;
-use Ropia\Settings;
 
 /** Covers holding a stream open and what Ropia sends down it. */
 function streaming(Suite $suite): void
@@ -174,25 +173,7 @@ function aSilentStreamIsGivenUpOn(Suite $suite): void
 /** A stream wired to a Ropia that sends what a test wrote for it. */
 function streamOf(Store $store, FakeStream $sending, int $idleTimeoutMs = 45_000): Stream
 {
-    $settings = settingsFor($store);
-    $settings = new Settings(
-        streamUrl: $settings->streamUrl,
-        rulesetUrl: $settings->rulesetUrl,
-        deliveryUrl: $settings->deliveryUrl,
-        telemetryUrl: $settings->telemetryUrl,
-        headers: $settings->headers,
-        store: $store,
-        updates: 'stream',
-        allowInsecureHttp: false,
-        reportUsage: false,
-        recordExperimentAssignments: false,
-        pollIntervalMs: $settings->pollIntervalMs,
-        requestTimeoutMs: $settings->requestTimeoutMs,
-        connectTimeoutMs: $settings->connectTimeoutMs,
-        idleTimeoutMs: $idleTimeoutMs,
-        retryBaseMs: $settings->retryBaseMs,
-        retryMaxMs: $settings->retryMaxMs,
-    );
+    $settings = settingsFor($store, updates: 'stream', idleTimeoutMs: $idleTimeoutMs);
     $ropia = new FakeRopia();
     $ropia->stream = $sending;
     $published = new Published($settings, $ropia);
