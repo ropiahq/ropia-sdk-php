@@ -20,11 +20,11 @@ final class CurlHttp implements Http
         return $this->send($url, $headers, $timeoutMs, $body);
     }
 
-    /**
-     * @param array<string, string> $headers
-     * @param string|null $body Null makes it a GET.
-     * @throws RopiaError
-     */
+    public function stream(string $url, array $headers, int $connectTimeoutMs): EventStream
+    {
+        return new CurlEventStream($url, $headers, $connectTimeoutMs);
+    }
+
     private function send(string $url, array $headers, int $timeoutMs, ?string $body): Reply
     {
         $received = [];
