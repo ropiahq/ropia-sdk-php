@@ -7,6 +7,7 @@ namespace Ropia;
 use InvalidArgumentException;
 use Ropia\Delivery\FileStore;
 use Ropia\Delivery\Store;
+use Ropia\Telemetry\PooledCounts;
 
 /**
  * What you pass to `new Ropia(...)`. Only `clientId`, `clientSecret` and `app`
@@ -119,7 +120,11 @@ final class Options
     public function settle(): Settings
     {
         $root = $this->root();
-        $store = $this->store ?? $this->defaultStore();
+        $directory = $this->storeDirectory ?? sys_get_temp_dir() . '/ropia';
+        // From the credential, so an application and the sync command beside
+        // it find the same files without being told their names.
+        $name = substr(hash('sha256', $this->clientId), 0, 32);
+        $store = $this->store ?? new FileStore($directory, $name);
 
         return new Settings(
             streamUrl: $root . '/v1/sdk/stream',
@@ -134,6 +139,7 @@ final class Options
                 $this->environment,
             ),
             store: $store,
+            counts: new PooledCounts($directory, $name),
             updates: $this->updates,
             allowInsecureHttp: $this->allowInsecureHttp,
             reportUsage: $this->reportUsage,
@@ -165,19 +171,4 @@ final class Options
         return rtrim($address, '/');
     }
 
-    /**
-     * Where the ruleset lives when the application named nowhere: a file, so
-     * that a process which ends still leaves the ruleset for the next one, and
-     * so that `bin/ropia-sync` and the requests it serves share one copy
-     * without being told where to look.
-     */
-    private function defaultStore(): Store
-    {
-        return new FileStore(
-            $this->storeDirectory ?? sys_get_temp_dir() . '/ropia',
-            // From the credential, so an application and the sync command
-            // beside it find the same file without being told its name.
-            substr(hash('sha256', $this->clientId), 0, 32),
-        );
-    }
 }
