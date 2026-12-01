@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ropia\Delivery;
+
+use Ropia\RopiaError;
+use Ropia\Settings;
+
+/**
+ * Keeps a stream running: opens it, reopens it after a failure, and stops for
+ * good when nothing but a new credential could help.
+ *
+ * It only ever waits for as long as it is asked to, so a process that has work
+ * of its own can hold a stream between pieces of it.
+ */
+final class Listener
+{
+    private ?RopiaError $lastError = null;
+
+    private bool $gaveUp = false;
+
+    /** Failures in a row, which is what lengthens the wait before trying again. */
+    private int $failures = 0;
+
+    /** When the stream may be opened again, as seconds since the epoch. */
+    private float $openAfter = 0.0;
+
+    public function __construct(
+        private readonly Settings $settings,
+        private readonly Stream $stream,
+    ) {
+    }
+
+    /**
+     * Holds the stream for a while.
+     *
+     * @param float $seconds How long to give it. It comes back sooner only if
+     * it has given up.
+     */
+    public function listen(float $seconds): void
+    {
+        $until = microtime(true) + $seconds;
+        while (!$this->gaveUp) {
+            $left = $until - microtime(true);
+            if ($left <= 0) {
+                return;
+            }
+            $this->turn($left);
+        }
+    }
+
+    /** True once nothing but a new credential or a changed option could help. */
+    public function gaveUp(): bool
+    {
+        return $this->gaveUp;
+    }
+
+    /** The last failure, or null when the last contact with Ropia succeeded. */
+    public function lastError(): ?RopiaError
+    {
+        return $this->lastError;
+    }
+
+    /** The ruleset the stream has delivered, or what the store held before it opened. */
+    public function held(): ?Snapshot
+    {
+        return $this->stream->held();
+    }
+
+    /** Whether Ropia is answering right now. */
+    public function connected(): bool
+    {
+        return $this->stream->isOpen() && $this->lastError === null;
+    }
+
+    public function close(): void
+    {
+        $this->stream->close();
+    }
+
+    /**
+     * One turn: open the stream if it is time to, otherwise read from it.
+     *
+     * @param float $seconds How long this turn may take.
+     */
+    private function turn(float $seconds): void
+    {
+        try {
+            if (!$this->stream->isOpen()) {
+                $wait = $this->openAfter - microtime(true);
+                if ($wait > 0) {
+                    usleep((int) (min($wait, $seconds) * 1_000_000));
+
+                    return;
+                }
+                $this->stream->open();
+                $this->failures = 0;
+                $this->lastError = null;
+
+                return;
+            }
+            $again = $this->stream->pump($seconds);
+            $this->lastError = null;
+            if ($again !== null) {
+                $this->openAfter = microtime(true) + $again / 1000;
+            }
+        } catch (RopiaError $failure) {
+            $this->failed($failure);
+        }
+    }
+
+    /**
+     * Records a failure and decides when to try again.
+     *
+     * The wait is a random time between zero and a ceiling that doubles with
+     * every failure, so a fleet that lost the same server does not all come
+     * back at the same moment.
+     */
+    private function failed(RopiaError $failure): void
+    {
+        $this->lastError = $failure;
+        if ($failure->fatal) {
+            $this->gaveUp = true;
+
+            return;
+        }
+        $ceiling = min($this->settings->retryMaxMs, $this->settings->retryBaseMs * 2 ** min($this->failures, 20));
+        $this->failures++;
+        $this->openAfter = microtime(true) + ($failure->retryAfterMs ?? random_int(0, (int) $ceiling)) / 1000;
+    }
+}
