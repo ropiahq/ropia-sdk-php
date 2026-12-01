@@ -1,0 +1,179 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ropia\Evaluation;
+
+use Ropia\ConfigResult;
+use Ropia\FlagResult;
+use Ropia\Reason;
+use Ropia\Result;
+
+/**
+ * One ruleset document, indexed so that every evaluation is a lookup rather
+ * than a scan. Nothing here touches the network or the clock, apart from the
+ * time a caller hands {@see maintenance}.
+ */
+final class Evaluator
+{
+    /** @var array<string, string> The plan registered for each customer. */
+    private array $targetPlans = [];
+
+    /** @var array<string, array<string, mixed>> */
+    private array $flags = [];
+
+    /** @var array<string, array<string, mixed>> */
+    private array $configs = [];
+
+    /** @var array<string, array<string, mixed>> */
+    private array $entitlements = [];
+
+    /** @var array<string, string> */
+    private array $killSwitches = [];
+
+    private readonly FlagDecision $decision;
+
+    /** Milliseconds since the epoch, or INF when maintenance has no timer. */
+    private readonly float $autoDisableAt;
+
+    /** @param array<string, mixed> $document A ruleset whose checksum has been verified. */
+    public function __construct(public readonly array $document)
+    {
+        foreach ($document['flags'] as $flag) {
+            $this->flags[$flag['flagKey']] = $flag;
+        }
+        foreach ($document['configs'] as $config) {
+            $this->configs[$config['configKey']] = $config;
+        }
+        foreach ($document['entitlements'] as $entitlement) {
+            $this->entitlements[$entitlement['entitlementKey']] = $entitlement;
+        }
+        foreach ($document['killSwitches'] as $killSwitch) {
+            $this->killSwitches[$killSwitch['killSwitchKey']] = $killSwitch['state'];
+        }
+        foreach ($document['targets'] as $target) {
+            $this->targetPlans[$target['targetId']] = $target['plan'];
+        }
+        $segments = [];
+        foreach ($document['segments'] as $segment) {
+            $segments[$segment['id']] = $segment;
+        }
+        $this->decision = new FlagDecision($this->flags, new Audience($segments));
+        $this->autoDisableAt = Timestamp::milliseconds($document['maintenanceMode']['autoDisableAt'] ?? null);
+    }
+
+    /**
+     * Whether a flag is on for this context.
+     *
+     * @param array<string, mixed> $context Facts about the user.
+     * @param bool $whenUnknown Returned only when the flag is not in the document.
+     */
+    public function flag(string $key, array $context, bool $whenUnknown): FlagResult
+    {
+        return $this->decision->of($key, $whenUnknown, new Facts($context));
+    }
+
+    /**
+     * Who an `EXPERIMENT` result was assigned to: the flag's exposure unit and
+     * the context's id for it.
+     *
+     * @param array<string, mixed> $context
+     * @return array{unit: string, subjectId: string}|null Null when the flag
+     * has no experiment, or the context carries no id for it.
+     */
+    public function exposure(string $key, array $context): ?array
+    {
+        $unit = $this->flags[$key]['experiment']['exposureUnit'] ?? null;
+        if (!is_string($unit)) {
+            return null;
+        }
+        try {
+            $subjectId = $this->decision->splitBy($unit, new Facts($context));
+        } catch (UnknownValue) {
+            return null;
+        }
+
+        return $subjectId === null ? null : ['unit' => $unit, 'subjectId' => $subjectId];
+    }
+
+    /**
+     * A config's value for this context's customer.
+     *
+     * @param array<string, mixed> $context
+     * @param mixed $whenUnknown Returned only when the config is not in the document.
+     */
+    public function config(string $key, array $context, mixed $whenUnknown): ConfigResult
+    {
+        $config = $this->configs[$key] ?? null;
+        if ($config === null) {
+            return new ConfigResult($whenUnknown, Reason::NOT_FOUND);
+        }
+        if ($config['overrides'] !== []) {
+            $targetId = (new Facts($context))->targetId();
+            if ($targetId !== '') {
+                foreach ($config['overrides'] as $override) {
+                    if ($override['targetId'] === $targetId) {
+                        return new ConfigResult($override['value'], Reason::TARGET_OVERRIDE);
+                    }
+                }
+            }
+        }
+
+        return new ConfigResult($config['value'], Reason::ENVIRONMENT_DEFAULT);
+    }
+
+    /**
+     * Whether a customer's plan allows a feature.
+     *
+     * @param array<string, mixed> $context The plan is read from `plan`, or
+     * from the plan registered for `targetId` when the context omits it.
+     * @return Result An unknown key is denied.
+     */
+    public function entitlement(string $key, array $context): Result
+    {
+        $entitlement = $this->entitlements[$key] ?? null;
+        if ($entitlement === null) {
+            return new Result(false, Reason::NOT_FOUND);
+        }
+        $facts = new Facts($context);
+        $override = Override::boolFor($entitlement['overrides'], $facts->targetId());
+        if ($override !== null) {
+            return new Result($override, Reason::TARGET_OVERRIDE);
+        }
+        if ($entitlement['active'] !== true) {
+            return new Result(false, Reason::INACTIVE);
+        }
+        $plan = Plan::known($facts->plan() ?? ($this->targetPlans[$facts->targetId()] ?? null));
+        if ($plan === null) {
+            return new Result(false, Reason::PLAN_UNKNOWN);
+        }
+
+        return new Result(($entitlement['planAccess'][$plan] ?? null) === true, Reason::PLAN_ACCESS);
+    }
+
+    /** Whether the guarded path is blocked. A switch that is not in the document never blocks it. */
+    public function killSwitch(string $key): Result
+    {
+        $state = $this->killSwitches[$key] ?? null;
+        if ($state === null) {
+            return new Result(false, Reason::NOT_FOUND);
+        }
+
+        return new Result($state === 'triggered', Reason::KILL_SWITCH);
+    }
+
+    /**
+     * Whether requests should be refused.
+     *
+     * @param float $nowMs The caller's own clock, in milliseconds since the
+     * epoch. Once `autoDisableAt` has passed the answer is no, even on a
+     * document that still says maintenance is active, so a process that has
+     * lost its connection does not refuse requests for ever.
+     */
+    public function maintenance(float $nowMs): Result
+    {
+        $active = $this->document['maintenanceMode']['status'] === 'active' && $nowMs < $this->autoDisableAt;
+
+        return new Result($active, Reason::MAINTENANCE);
+    }
+}
