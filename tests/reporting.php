@@ -24,6 +24,7 @@ function reporting(Suite $suite): void
     everyWorkerCountsIntoOneReport($suite);
     aBatchIsShapedTheWayRopiaChecksIt($suite);
     aRefusedCredentialStopsTheCounting($suite);
+    aProcessThatLivesPoolsAsItWorks($suite);
 }
 
 /** The console shows how often a flag was checked, and what it answered. */
@@ -177,4 +178,37 @@ function lastBatchSent(Reporter $reporter): string
     $ropia = $GLOBALS['ropia_ropias'][spl_object_id($reporter)] ?? null;
 
     return $ropia instanceof FakeRopia ? ($ropia->posted[TELEMETRY] ?? '') : '';
+}
+
+/**
+ * A process that lives counts for hours, and Ropia takes a window of at most
+ * ten minutes, so it has to hand its counts over as it works rather than
+ * keeping them until it stops.
+ */
+function aProcessThatLivesPoolsAsItWorks(Suite $suite): void
+{
+    $ropia = new FakeRopia();
+    $ropia->willAnswer(DELIVERY, new Reply(404, ''));
+    $ropia->willAnswer(RULESET, new Reply(200, Canonical::document(['flags' => [Canonical::flag('harbour-map')]], version: 2)));
+    $ropia->willAnswer(TELEMETRY, new Reply(202, ''));
+    $directory = scratch();
+
+    $client = new \Ropia\Ropia(
+        new \Ropia\Options(
+            clientId: 'id',
+            clientSecret: 'secret',
+            app: new \Ropia\App(name: 'worker'),
+            baseUrl: ROPIA,
+            storeDirectory: $directory,
+        ),
+        $ropia,
+    );
+    $client->connect();
+    $client->isOn('harbour-map');
+    $pooled = new PooledCounts($directory, substr(hash('sha256', 'id'), 0, 32));
+    $suite->same(null, $pooled->since(), 'nothing is pooled until the process comes back round');
+
+    $client->connect();
+    $suite->check($pooled->since() !== null, 'and the next time round, what it counted is in the pool');
+    $suite->same(0, $ropia->timesAsked(TELEMETRY), 'but nothing is sent before the first report falls due');
 }
