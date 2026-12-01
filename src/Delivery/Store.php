@@ -39,4 +39,14 @@ interface Store
 
     /** Gives the claim back after a refresh that failed, leaving the wait in place. */
     public function refreshFailed(): void;
+
+    /**
+     * What this pool of workers reports as itself.
+     *
+     * @param string $proposedHostId Kept, with the time now, if this is the
+     * first worker to ask. Every later worker is given what the first settled
+     * on, so one pool counts as one runtime however many workers answer
+     * requests.
+     */
+    public function pool(string $proposedHostId): Pool;
 }
