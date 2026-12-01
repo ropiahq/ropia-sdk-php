@@ -101,7 +101,7 @@ final class Connection
         }
         $this->adopt($this->feed->current());
         $this->connected = $this->feed->lastError() === null;
-        $this->reporter?->report();
+        $this->reportIfNobodyIsWaiting();
 
         return $this->evaluator !== null;
     }
@@ -124,7 +124,7 @@ final class Connection
             $listener->listen($seconds);
             $this->adopt($listener->held());
             $this->connected = $listener->connected();
-            $this->reporter?->report();
+            $this->reportIfNobodyIsWaiting();
         }
 
         return $this->evaluator !== null;
@@ -153,6 +153,22 @@ final class Connection
         $this->connected = false;
         $this->listener?->close();
         $this->reporter?->report(whatever: true);
+    }
+
+    /**
+     * Reports while a process works, but only where no one is waiting on a
+     * reply.
+     *
+     * A process that lives counts for hours, and Ropia takes a window of at
+     * most ten minutes, so it has to report as it goes or its counts would
+     * all be attributed to the last ten. A web request must not: whoever
+     * asked for that page would be the one waiting for the report.
+     */
+    private function reportIfNobodyIsWaiting(): void
+    {
+        if (Runtime::canHoldAStream()) {
+            $this->reporter?->report();
+        }
     }
 
     /** Takes a ruleset into use, and builds what maintenance mode would answer. */
