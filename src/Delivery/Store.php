@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ropia\Delivery;
+
+/**
+ * Where the ruleset lives between requests.
+ *
+ * Under PHP-FPM every request is a fresh process, so without a store each one
+ * would download the whole ruleset before it could answer anything. A store
+ * also decides who refreshes, which is what keeps one refresh from becoming
+ * twenty, and what stops a Ropia that is down making every request wait for a
+ * timeout.
+ */
+interface Store
+{
+    /** The ruleset held, or null when nothing has been stored yet. */
+    public function read(): ?Snapshot;
+
+    /** Replaces what is held. A reader must never see half a document. */
+    public function write(Snapshot $snapshot): void;
+
+    /**
+     * Asks to be the one process that refreshes now.
+     *
+     * @param int $quietSeconds How long every other process waits if this
+     * refresh fails, or if this process dies holding the claim. Without it a
+     * Ropia that is unreachable would be tried again by every request, and
+     * each one would wait for the timeout.
+     * @return bool False when another process is already refreshing, or when
+     * the last attempt failed and the wait is not over. The caller keeps
+     * answering from the ruleset it holds.
+     */
+    public function claimRefresh(int $quietSeconds): bool;
+
+    /** Gives the claim back after a refresh that worked, so the next one may start as soon as it is due. */
+    public function refreshSucceeded(): void;
+
+    /** Gives the claim back after a refresh that failed, leaving the wait in place. */
+    public function refreshFailed(): void;
+}
