@@ -28,15 +28,16 @@ final class Audience
      */
     public function matched(array $targeting, Facts $facts): ?string
     {
-        if ($targeting['mode'] === 'segment') {
+        $mode = $targeting['mode'] ?? null;
+        if ($mode === 'segment') {
             $segmentId = $targeting['segmentId'] ?? null;
 
             return is_string($segmentId) && $this->segment($segmentId, 1, $facts) ? $segmentId : null;
         }
-        if ($targeting['mode'] === 'rules') {
-            foreach ($targeting['rules'] as $rule) {
+        if ($mode === 'rules') {
+            foreach ($targeting['rules'] ?? [] as $rule) {
                 if ($this->rule($rule, $facts)) {
-                    return $rule['id'];
+                    return $rule['id'] ?? null;
                 }
             }
 
@@ -55,14 +56,16 @@ final class Audience
      */
     public function rule(array $rule, Facts $facts): bool
     {
-        $all = $rule['match'] === 'all';
-        if (!$all && $rule['match'] !== 'any') {
+        $match = $rule['match'] ?? null;
+        $all = $match === 'all';
+        if (!$all && $match !== 'any') {
             throw new UnknownValue('match mode');
         }
-        if ($rule['conditions'] === []) {
+        $conditions = $rule['conditions'] ?? [];
+        if ($conditions === []) {
             return false;
         }
-        foreach ($rule['conditions'] as $condition) {
+        foreach ($conditions as $condition) {
             if ($this->condition($condition, $facts) !== $all) {
                 return !$all;
             }
@@ -87,8 +90,10 @@ final class Audience
         if ($segment === null || $depth > self::MAX_SEGMENT_DEPTH) {
             return false;
         }
-        $local = $segment['rules'] === [] && $segment['referencedSegmentIds'] !== [];
-        foreach ($segment['rules'] as $rule) {
+        $rules = $segment['rules'] ?? [];
+        $references = $segment['referencedSegmentIds'] ?? [];
+        $local = $rules === [] && $references !== [];
+        foreach ($rules as $rule) {
             if ($this->rule($rule, $facts)) {
                 $local = true;
                 break;
@@ -97,7 +102,7 @@ final class Audience
         if (!$local) {
             return false;
         }
-        foreach ($segment['referencedSegmentIds'] as $reference) {
+        foreach ($references as $reference) {
             if (!$this->segment($reference, $depth + 1, $facts)) {
                 return false;
             }
@@ -110,7 +115,9 @@ final class Audience
      * Decides one condition of a rule.
      *
      * An attribute that is missing, null, a list or an object has no value, so
-     * only `not_exists` is true of it.
+     * only `not_exists` is true of it. A field the document leaves out is read
+     * as its quiet value: Ropia has published documents without `ignoreCase`,
+     * and an SDK that warned or stopped on one would be worse than useless.
      *
      * @param array<string, mixed> $condition An attribute, an operator and a value.
      * @throws UnknownValue If the operator is one this SDK does not know, or
@@ -118,8 +125,8 @@ final class Audience
      */
     private function condition(array $condition, Facts $facts): bool
     {
-        $operator = $condition['operator'];
-        $raw = $facts->attribute($condition['attribute']);
+        $operator = $condition['operator'] ?? '';
+        $raw = $facts->attribute($condition['attribute'] ?? '');
         $got = Value::text($raw);
         if ($operator === 'exists') {
             return $got !== null;
@@ -127,13 +134,14 @@ final class Audience
         if ($operator === 'not_exists') {
             return $got === null;
         }
+        $value = $condition['value'] ?? '';
         if (Operator::isNumber($operator)) {
-            return Operator::compareNumbers($operator, $raw, $condition['value']);
+            return Operator::compareNumbers($operator, $raw, $value);
         }
         if (Operator::isVersion($operator)) {
-            return Operator::compareVersions($operator, $got, $condition['value']);
+            return Operator::compareVersions($operator, $got, $value);
         }
 
-        return Operator::compareText($operator, $got, $condition['value'], $condition['ignoreCase'] === true);
+        return Operator::compareText($operator, $got, $value, ($condition['ignoreCase'] ?? false) === true);
     }
 }
