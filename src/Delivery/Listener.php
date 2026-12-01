@@ -36,18 +36,19 @@ final class Listener
      * Holds the stream for a while.
      *
      * @param float $seconds How long to give it. It comes back sooner only if
-     * it has given up.
+     * it has given up. Zero still takes one turn, so a process that calls this
+     * between pieces of its own work takes in whatever has arrived rather than
+     * doing nothing at all.
      */
     public function listen(float $seconds): void
     {
         $until = microtime(true) + $seconds;
-        while (!$this->gaveUp) {
-            $left = $until - microtime(true);
-            if ($left <= 0) {
+        do {
+            if ($this->gaveUp) {
                 return;
             }
-            $this->turn($left);
-        }
+            $this->turn(max(0.0, $until - microtime(true)));
+        } while (microtime(true) < $until);
     }
 
     /** True once nothing but a new credential or a changed option could help. */
