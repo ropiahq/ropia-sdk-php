@@ -39,23 +39,23 @@ final class Evaluator
     /** @param array<string, mixed> $document A ruleset whose checksum has been verified. */
     public function __construct(public readonly array $document)
     {
-        foreach ($document['flags'] as $flag) {
+        foreach ($document['flags'] ?? [] as $flag) {
             $this->flags[$flag['flagKey']] = $flag;
         }
-        foreach ($document['configs'] as $config) {
+        foreach ($document['configs'] ?? [] as $config) {
             $this->configs[$config['configKey']] = $config;
         }
-        foreach ($document['entitlements'] as $entitlement) {
+        foreach ($document['entitlements'] ?? [] as $entitlement) {
             $this->entitlements[$entitlement['entitlementKey']] = $entitlement;
         }
-        foreach ($document['killSwitches'] as $killSwitch) {
+        foreach ($document['killSwitches'] ?? [] as $killSwitch) {
             $this->killSwitches[$killSwitch['killSwitchKey']] = $killSwitch['state'];
         }
-        foreach ($document['targets'] as $target) {
+        foreach ($document['targets'] ?? [] as $target) {
             $this->targetPlans[$target['targetId']] = $target['plan'];
         }
         $segments = [];
-        foreach ($document['segments'] as $segment) {
+        foreach ($document['segments'] ?? [] as $segment) {
             $segments[$segment['id']] = $segment;
         }
         $this->decision = new FlagDecision($this->flags, new Audience($segments));
@@ -108,10 +108,11 @@ final class Evaluator
         if ($config === null) {
             return new ConfigResult($whenUnknown, Reason::NOT_FOUND);
         }
-        if ($config['overrides'] !== []) {
+        $overrides = $config['overrides'] ?? [];
+        if ($overrides !== []) {
             $targetId = (new Facts($context))->targetId();
             if ($targetId !== '') {
-                foreach ($config['overrides'] as $override) {
+                foreach ($overrides as $override) {
                     if ($override['targetId'] === $targetId) {
                         return new ConfigResult($override['value'], Reason::TARGET_OVERRIDE);
                     }
@@ -136,11 +137,11 @@ final class Evaluator
             return new Result(false, Reason::NOT_FOUND);
         }
         $facts = new Facts($context);
-        $override = Override::boolFor($entitlement['overrides'], $facts->targetId());
+        $override = Override::boolFor($entitlement['overrides'] ?? [], $facts->targetId());
         if ($override !== null) {
             return new Result($override, Reason::TARGET_OVERRIDE);
         }
-        if ($entitlement['active'] !== true) {
+        if (($entitlement['active'] ?? false) !== true) {
             return new Result(false, Reason::INACTIVE);
         }
         $plan = Plan::known($facts->plan() ?? ($this->targetPlans[$facts->targetId()] ?? null));
@@ -172,7 +173,7 @@ final class Evaluator
      */
     public function maintenance(float $nowMs): Result
     {
-        $active = $this->document['maintenanceMode']['status'] === 'active' && $nowMs < $this->autoDisableAt;
+        $active = ($this->document['maintenanceMode']['status'] ?? '') === 'active' && $nowMs < $this->autoDisableAt;
 
         return new Result($active, Reason::MAINTENANCE);
     }
