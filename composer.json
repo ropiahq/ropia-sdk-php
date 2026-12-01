@@ -1,0 +1,42 @@
+{
+    "name": "ropia/php",
+    "description": "Ropia server SDK for PHP: flags, configs, entitlements, kill switches and maintenance mode, evaluated locally.",
+    "license": "MIT",
+    "type": "library",
+    "keywords": [
+        "feature-flags",
+        "feature-toggles",
+        "config",
+        "entitlements",
+        "kill-switch",
+        "maintenance-mode",
+        "ropia"
+    ],
+    "authors": [
+        {
+            "name": "Muhammed Ogunsanya"
+        }
+    ],
+    "require": {
+        "php": ">=8.2",
+        "ext-curl": "*",
+        "ext-hash": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Ropia\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Ropia\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "php tests/run.php"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
