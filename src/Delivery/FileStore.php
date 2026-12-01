@@ -50,7 +50,10 @@ final class FileStore implements Store
             return null;
         }
 
-        return new Snapshot($parts['document'], (float) $parts['confirmedAt'], $parts['pointerUrl']);
+        // When it was last confirmed is the file's own modified time, so a
+        // process holding a stream can say "still current" by touching it
+        // rather than by writing the whole document again.
+        return new Snapshot($parts['document'], (float) @filemtime($this->path . '.ruleset'), $parts['pointerUrl']);
     }
 
     /**
@@ -61,7 +64,6 @@ final class FileStore implements Store
     {
         $written = (string) serialize([
             'document' => $snapshot->document,
-            'confirmedAt' => $snapshot->confirmedAt,
             'pointerUrl' => $snapshot->pointerUrl,
         ]);
         $incoming = $this->path . '.ruleset.' . getmypid();
@@ -72,6 +74,11 @@ final class FileStore implements Store
             return;
         }
         @unlink($incoming);
+    }
+
+    public function confirm(): void
+    {
+        @touch($this->path . '.ruleset');
     }
 
     /**
