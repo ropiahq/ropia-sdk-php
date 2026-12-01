@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace Ropia\Tests;
 
+use Ropia\Delivery\Listener;
 use Ropia\Delivery\MemoryStore;
+use Ropia\Delivery\Poll;
+use Ropia\Delivery\Published;
+use Ropia\Delivery\Stream;
+use Ropia\Delivery\StreamedRuleset;
 
 /** Covers opening a stream, and giving up on one that is not working. */
 function connecting(Suite $suite): void
@@ -13,6 +18,7 @@ function connecting(Suite $suite): void
     aStreamRopiaRefusesIsReported($suite);
     somethingThatIsNotAStreamIsRefused($suite);
     aSilentStreamIsGivenUpOn($suite);
+    listeningForNoTimeStillTakesATurn($suite);
 }
 
 /** A credential Ropia will not accept is said plainly, in Ropia's own words. */
@@ -41,4 +47,26 @@ function aSilentStreamIsGivenUpOn(Suite $suite): void
     usleep(3000);
 
     $suite->same('STREAM_IDLE', failureFrom(static fn () => $stream->pump(0.0))?->code(), 'a stream that goes quiet is given up on');
+}
+
+/**
+ * A worker calls `listen(0.0)` between jobs to take in whatever has arrived.
+ * Asking for no time must still take a turn, or that loop would quietly never
+ * see a kill switch.
+ */
+function listeningForNoTimeStillTakesATurn(Suite $suite): void
+{
+    $ropia = new FakeRopia();
+    $ropia->stream = (new FakeStream())->willSend("event: ruleset-current\ndata: {}\n\n");
+    $settings = settingsFor(new MemoryStore(), updates: 'stream');
+    $published = new Published($settings, $ropia);
+    $listener = new Listener(
+        $settings,
+        new Stream($settings, $ropia, new StreamedRuleset($settings, $published, new Poll($settings, $ropia, $published))),
+    );
+
+    $listener->listen(0.0);
+    $suite->same(1, $ropia->timesAsked('STREAM ' . $settings->streamUrl), 'asking for no time still opens the stream');
+    $listener->listen(0.0);
+    $suite->check($listener->connected(), 'and the next turn reads from it');
 }
