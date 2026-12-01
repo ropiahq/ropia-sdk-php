@@ -14,6 +14,8 @@ use Ropia\Delivery\Snapshot;
 use Ropia\Delivery\Stream;
 use Ropia\Delivery\StreamedRuleset;
 use Ropia\Evaluation\Evaluator;
+use Ropia\Telemetry\Reporter;
+use Ropia\Telemetry\Sender;
 
 /**
  * How a client is kept supplied with a ruleset, whether it polls or holds a
@@ -37,6 +39,8 @@ final class Connection
 
     private bool $closed = false;
 
+    private readonly ?Reporter $reporter;
+
     public function __construct(private readonly Settings $settings, Http $http)
     {
         $published = new Published($settings, $http);
@@ -46,6 +50,27 @@ final class Connection
             ? new Listener($settings, new Stream($settings, $http, new StreamedRuleset($settings, $published, $poll)))
             : null;
         $this->refusing = new Maintenance(false);
+        $this->reporter = $settings->reportUsage
+            ? new Reporter(
+                $settings,
+                new Sender($settings, $http),
+                $settings->counts,
+                fn (): ?int => $this->held?->version(),
+                fn (string $key, array $context): ?array => $this->evaluator?->exposure($key, $context),
+            )
+            : null;
+    }
+
+    /** What counts evaluations, or null when the application turned reporting off. */
+    public function reporter(): ?Reporter
+    {
+        return $this->reporter;
+    }
+
+    /** Sends what has been counted, without waiting for the next report to fall due. */
+    public function flush(): void
+    {
+        $this->reporter?->report(whatever: true);
     }
 
     /** What answers evaluations, or null while no ruleset is held. */
@@ -76,6 +101,7 @@ final class Connection
         }
         $this->adopt($this->feed->current());
         $this->connected = $this->feed->lastError() === null;
+        $this->reporter?->report();
 
         return $this->evaluator !== null;
     }
@@ -98,6 +124,7 @@ final class Connection
             $listener->listen($seconds);
             $this->adopt($listener->held());
             $this->connected = $listener->connected();
+            $this->reporter?->report();
         }
 
         return $this->evaluator !== null;
@@ -125,6 +152,7 @@ final class Connection
         $this->closed = true;
         $this->connected = false;
         $this->listener?->close();
+        $this->reporter?->report(whatever: true);
     }
 
     /** Takes a ruleset into use, and builds what maintenance mode would answer. */
