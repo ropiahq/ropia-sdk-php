@@ -65,6 +65,7 @@ try {
 }
 
 $stopping = false;
+$failure = null;
 if (function_exists('pcntl_async_signals')) {
     pcntl_async_signals(true);
     foreach ([SIGTERM, SIGINT] as $signal) {
@@ -85,6 +86,11 @@ while (!$stopping) {
     if ($status->version !== $version) {
         $version = $status->version;
         say("ruleset version $version is now in use, published $status->publishedAt.");
+    }
+    $said = $status->lastError?->getMessage();
+    if ($said !== $failure) {
+        $failure = $said;
+        say($said === null ? 'Ropia is answering again.' : 'cannot reach Ropia: ' . $said);
     }
     if ($status->gaveUp) {
         say('giving up: ' . ($status->lastError?->getMessage() ?? 'Ropia refused this credential.'));
