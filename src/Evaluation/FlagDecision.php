@@ -40,7 +40,7 @@ final class FlagDecision
         try {
             return $this->resolve($flag, $facts, $visiting);
         } catch (UnknownValue) {
-            return new FlagResult($flag['defaultFallback'] === 'on', Reason::ERROR);
+            return new FlagResult(($flag['defaultFallback'] ?? '') === 'on', Reason::ERROR);
         }
     }
 
@@ -54,27 +54,30 @@ final class FlagDecision
         if ($this->prerequisitesFailed($flag, $facts, $visiting)) {
             return new FlagResult(false, Reason::PREREQUISITE_FAILED);
         }
-        $override = Override::boolFor($flag['overrides'], $facts->targetId());
+        $override = Override::boolFor($flag['overrides'] ?? [], $facts->targetId());
         if ($override !== null) {
             return new FlagResult($override, Reason::TARGET_OVERRIDE);
         }
-        if ($flag['enabled'] !== true) {
+        if (($flag['enabled'] ?? false) !== true) {
             return new FlagResult(false, Reason::ENVIRONMENT_OFF);
         }
 
         $ruleId = null;
-        if ($flag['targeting'] !== null) {
-            $ruleId = $this->audience->matched($flag['targeting'], $facts);
+        $targeting = $flag['targeting'] ?? null;
+        if ($targeting !== null) {
+            $ruleId = $this->audience->matched($targeting, $facts);
             if ($ruleId === null) {
-                return $this->outsideAudience($flag['targeting']['noMatch']);
+                return $this->outsideAudience($targeting['noMatch'] ?? '');
             }
         }
 
-        if ($flag['experiment'] !== null) {
-            return $this->experimentGroup($flag, $flag['experiment'], $ruleId, $facts);
+        $experiment = $flag['experiment'] ?? null;
+        if ($experiment !== null) {
+            return $this->experimentGroup($flag, $experiment, $ruleId, $facts);
         }
-        if ($flag['rollout'] !== null) {
-            return $this->rolloutShare($flag, $flag['rollout'], $ruleId, $facts);
+        $rollout = $flag['rollout'] ?? null;
+        if ($rollout !== null) {
+            return $this->rolloutShare($flag, $rollout, $ruleId, $facts);
         }
 
         return new FlagResult(true, Reason::ELIGIBLE, $ruleId);
@@ -89,11 +92,12 @@ final class FlagDecision
      */
     private function prerequisitesFailed(array $flag, Facts $facts, array $visiting): bool
     {
-        if ($flag['prerequisiteFlagKeys'] === []) {
+        $prerequisites = $flag['prerequisiteFlagKeys'] ?? [];
+        if ($prerequisites === []) {
             return false;
         }
         $visiting[$flag['flagKey']] = true;
-        foreach ($flag['prerequisiteFlagKeys'] as $prerequisite) {
+        foreach ($prerequisites as $prerequisite) {
             if (isset($visiting[$prerequisite]) || !$this->of($prerequisite, false, $facts, $visiting)->value) {
                 return true;
             }
@@ -122,20 +126,20 @@ final class FlagDecision
      */
     private function experimentGroup(array $flag, array $experiment, ?string $ruleId, Facts $facts): FlagResult
     {
-        $unit = $this->splitBy($experiment['exposureUnit'], $facts);
+        $unit = $this->splitBy($experiment['exposureUnit'] ?? '', $facts);
         if ($unit === null) {
             return new FlagResult(false, Reason::ASSIGNMENT_ID_MISSING, $ruleId);
         }
-        $variants = $experiment['variants'];
-        if (count($variants) !== 2 || $variants[0]['id'] !== 'control') {
+        $variants = $experiment['variants'] ?? [];
+        if (count($variants) !== 2 || ($variants[0]['id'] ?? null) !== 'control') {
             throw new UnknownValue('experiment variants');
         }
         [$control, $treatment] = $variants;
-        $point = Point::of('experiment', $flag['flagKey'], $flag['salt'], $unit);
+        $point = Point::of('experiment', $flag['flagKey'], $flag['salt'] ?? '', $unit);
 
-        return $point < Point::lineFor($control['trafficPercent'])
+        return $point < Point::lineFor($control['trafficPercent'] ?? 0)
             ? new FlagResult(false, Reason::EXPERIMENT, $ruleId, $control['id'])
-            : new FlagResult(true, Reason::EXPERIMENT, $ruleId, $treatment['id']);
+            : new FlagResult(true, Reason::EXPERIMENT, $ruleId, $treatment['id'] ?? null);
     }
 
     /**
@@ -149,17 +153,18 @@ final class FlagDecision
     private function rolloutShare(array $flag, array $rollout, ?string $ruleId, Facts $facts): FlagResult
     {
         // Nobody and everybody need no point, so they answer without an id.
-        if ($rollout['percentage'] <= 0) {
+        $percentage = $rollout['percentage'] ?? 0;
+        if ($percentage <= 0) {
             return new FlagResult(false, Reason::ROLLOUT, $ruleId);
         }
-        if ($rollout['percentage'] >= 100) {
+        if ($percentage >= 100) {
             return new FlagResult(true, Reason::ROLLOUT, $ruleId);
         }
         $unit = $facts->assignmentId('userId');
         if ($unit === null) {
             return new FlagResult(false, Reason::ASSIGNMENT_ID_MISSING, $ruleId);
         }
-        $inside = Point::of('rollout', $flag['flagKey'], $flag['salt'], $unit) < Point::lineFor($rollout['percentage']);
+        $inside = Point::of('rollout', $flag['flagKey'], $flag['salt'] ?? '', $unit) < Point::lineFor($percentage);
 
         return new FlagResult($inside, Reason::ROLLOUT, $ruleId);
     }
