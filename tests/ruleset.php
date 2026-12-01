@@ -91,6 +91,46 @@ function patches(Suite $suite): void
     );
 }
 
+/**
+ * Ropia has published documents that leave a field out: the live walkthrough
+ * ruleset carries conditions with no `ignoreCase`. An SDK that warned or
+ * stopped on one would be worse than useless, so a sparse document must answer
+ * exactly as a full one does.
+ */
+function aSparseDocumentIsRead(Suite $suite): void
+{
+    $suite->group('document');
+    $sparse = new Evaluator([
+        'flags' => [[
+            'flagKey' => 'harbour-map',
+            'enabled' => true,
+            'targeting' => [
+                'mode' => 'rules',
+                'noMatch' => 'off',
+                'rules' => [[
+                    'id' => 'r',
+                    'match' => 'all',
+                    'conditions' => [['attribute' => 'plan', 'operator' => 'equals', 'value' => 'pro-annual']],
+                ]],
+            ],
+        ]],
+    ]);
+
+    $matched = $sparse->flag('harbour-map', ['plan' => 'pro-annual'], false);
+    $suite->same(Reason::ELIGIBLE, $matched->reason, 'a condition with no ignoreCase still matches');
+    $suite->same('r', $matched->ruleId, 'and names the rule that matched');
+    $suite->same(
+        Reason::NO_MATCH,
+        $sparse->flag('harbour-map', ['plan' => 'PRO-ANNUAL'], false)->reason,
+        'and still compares case for case');
+    $suite->same(
+        Reason::NOT_FOUND,
+        $sparse->flag('ghost', [], false)->reason,
+        'a document with no configs or segments answers rather than failing',
+    );
+    $suite->check(!$sparse->maintenance(microtime(true) * 1000)->value, 'and one with no maintenance mode refuses nothing');
+}
+
 /** Whether a call refused what it was given. */
 function refused(callable $call): bool
 {
