@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ropia\Tests;
 
+use Ropia\Delivery\EventStream;
 use Ropia\Delivery\Http;
 use Ropia\Delivery\Reply;
 use Ropia\RopiaError;
@@ -44,6 +45,17 @@ final class FakeRopia implements Http
         $this->sent[$url] = $headers;
 
         return $this->waiting[$url][0] ?? new Reply(202, '');
+    }
+
+    /** The stream this Ropia hands out, if a test set one up. */
+    public ?EventStream $stream = null;
+
+    public function stream(string $url, array $headers, int $connectTimeoutMs): EventStream
+    {
+        $this->asked[] = 'STREAM ' . $url;
+        $this->sent[$url] = $headers;
+
+        return $this->stream ?? new FakeStream(503, '', 'text/plain');
     }
 
     /** How many times an address was asked for. */
