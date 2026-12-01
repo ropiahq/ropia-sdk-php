@@ -128,6 +128,35 @@ final class FileStore implements Store
         }
     }
 
+    /**
+     * Reads the identity this pool settled on, writing the proposal only if no
+     * worker has settled one yet. The read and the write happen under a lock,
+     * so two workers starting together cannot settle on two.
+     */
+    public function pool(string $proposedHostId): Pool
+    {
+        $file = @fopen($this->path . '.pool', 'c+');
+        if ($file === false) {
+            return new Pool($proposedHostId, microtime(true));
+        }
+        try {
+            flock($file, LOCK_EX);
+            $settled = @unserialize((string) stream_get_contents($file), ['allowed_classes' => false]);
+            if (is_array($settled) && is_string($settled['hostId'] ?? null)) {
+                return new Pool($settled['hostId'], (float) $settled['startedAt']);
+            }
+            $pool = new Pool($proposedHostId, microtime(true));
+            rewind($file);
+            fwrite($file, (string) serialize(['hostId' => $pool->hostId, 'startedAt' => $pool->startedAt]));
+            fflush($file);
+
+            return $pool;
+        } finally {
+            flock($file, LOCK_UN);
+            fclose($file);
+        }
+    }
+
     private function release(): void
     {
         if ($this->claim !== null) {
