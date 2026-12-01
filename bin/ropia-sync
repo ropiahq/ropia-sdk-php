@@ -90,7 +90,9 @@ while (!$stopping) {
     $said = $status->lastError?->getMessage();
     if ($said !== $failure) {
         $failure = $said;
-        say($said === null ? 'Ropia is answering again.' : 'cannot reach Ropia: ' . $said);
+        // The error says what happened in full, so saying it again here would
+        // read as "cannot reach Ropia: Ropia could not be reached".
+        say($said ?? 'Ropia is answering again.');
     }
     if ($status->gaveUp) {
         say('giving up: ' . ($status->lastError?->getMessage() ?? 'Ropia refused this credential.'));
