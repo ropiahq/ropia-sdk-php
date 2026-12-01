@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ropia\Tests;
 
 use Ropia\Delivery\MemoryStore;
+use Ropia\Delivery\Reply;
 use Ropia\FlagResult;
 use Ropia\Reason;
 use Ropia\Telemetry\Batch;
@@ -12,8 +13,6 @@ use Ropia\Telemetry\Counts;
 use Ropia\Telemetry\PooledCounts;
 use Ropia\Telemetry\Reporter;
 use Ropia\Telemetry\Sender;
-use Ropia\Telemetry\Ulid;
-use Ropia\Telemetry\Window;
 
 /** Covers what is counted, what a pool of workers reports, and what never leaves the process. */
 function reporting(Suite $suite): void
@@ -147,37 +146,16 @@ function aRefusedCredentialStopsTheCounting(Suite $suite): void
     $suite->check(!$reporter->counting(), 'and stops once Ropia refuses the credential');
 }
 
-/** @var array<int, string> The body of the last report each reporter sent. */
-$GLOBALS['ropia_sent'] = [];
-
-/** A reporter whose reports are kept rather than sent. */
+/** A reporter whose reports are kept rather than sent on. */
 function reporterFor(Suite $suite, bool $recordExperimentAssignments = false, int $status = 202): Reporter
 {
     $ropia = new FakeRopia();
-    $ropia->willAnswer(ROPIA . '/v1/sdk/telemetry', new \Ropia\Delivery\Reply($status, ''));
+    $ropia->willAnswer(TELEMETRY, new Reply($status, ''));
     $settings = settingsFor(
         new MemoryStore(),
         reportUsage: true,
-        counts: new PooledCounts(scratch(), 'production'),
-    );
-    $settings = new \Ropia\Settings(
-        streamUrl: $settings->streamUrl,
-        rulesetUrl: $settings->rulesetUrl,
-        deliveryUrl: $settings->deliveryUrl,
-        telemetryUrl: $settings->telemetryUrl,
-        headers: $settings->headers,
-        store: $settings->store,
-        counts: $settings->counts,
-        updates: 'poll',
-        allowInsecureHttp: false,
-        reportUsage: true,
         recordExperimentAssignments: $recordExperimentAssignments,
-        pollIntervalMs: $settings->pollIntervalMs,
-        requestTimeoutMs: $settings->requestTimeoutMs,
-        connectTimeoutMs: $settings->connectTimeoutMs,
-        idleTimeoutMs: $settings->idleTimeoutMs,
-        retryBaseMs: $settings->retryBaseMs,
-        retryMaxMs: $settings->retryMaxMs,
+        counts: new PooledCounts(scratch(), 'production'),
     );
     $reporter = new Reporter(
         $settings,
@@ -198,5 +176,5 @@ function lastBatchSent(Reporter $reporter): string
 {
     $ropia = $GLOBALS['ropia_ropias'][spl_object_id($reporter)] ?? null;
 
-    return $ropia instanceof FakeRopia ? ($ropia->posted[ROPIA . '/v1/sdk/telemetry'] ?? '') : '';
+    return $ropia instanceof FakeRopia ? ($ropia->posted[TELEMETRY] ?? '') : '';
 }
