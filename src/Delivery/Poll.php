@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Ropia\Delivery;
 
 use Ropia\RopiaError;
-use Ropia\Ruleset\Document;
-use Ropia\Ruleset\RulesetError;
 use Ropia\Settings;
 
 /**
@@ -115,10 +113,6 @@ final class Poll
         if ($reply->status !== 200) {
             throw Rejection::of($reply);
         }
-        try {
-            return new Snapshot(Document::parse($reply->body), microtime(true), $pointerUrl);
-        } catch (RulesetError $refusal) {
-            throw new RopiaError('RULESET_REJECTED', $refusal->getMessage(), cause: $refusal);
-        }
+        return new Snapshot(Incoming::document($reply->body), microtime(true), $pointerUrl);
     }
 }
