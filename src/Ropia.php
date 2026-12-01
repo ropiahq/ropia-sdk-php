@@ -4,35 +4,18 @@ declare(strict_types=1);
 
 namespace Ropia;
 
+use LogicException;
 use Ropia\Delivery\CurlHttp;
-use Ropia\Delivery\Feed;
 use Ropia\Delivery\Http;
-use Ropia\Delivery\Poll;
-use Ropia\Delivery\Published;
-use Ropia\Delivery\Snapshot;
-use Ropia\Evaluation\Evaluator;
 
 /**
- * The Ropia client. Keeping the ruleset current happens in `connect()`; every
- * evaluation after that reads memory, never waits and never raises. Create one
- * per process.
+ * The Ropia client. Keeping the ruleset current happens in `connect()` and
+ * `listen()`; every evaluation after that reads memory, never waits and never
+ * raises. Create one per process.
  */
 final class Ropia
 {
-    private readonly Settings $settings;
-
-    private readonly Feed $feed;
-
-    private ?Evaluator $evaluator = null;
-
-    private ?Snapshot $held = null;
-
-    /** What to answer while maintenance mode is on, built once when a ruleset arrives. */
-    private Maintenance $refusing;
-
-    private bool $connected = false;
-
-    private bool $closed = false;
+    private readonly Connection $connection;
 
     /**
      * Checks the options and prepares the connection without opening it. A bad
@@ -44,10 +27,7 @@ final class Ropia
      */
     public function __construct(Options $options, ?Http $http = null)
     {
-        $this->settings = $options->settle();
-        $http ??= new CurlHttp();
-        $this->feed = new Feed($this->settings, new Poll($this->settings, $http, new Published($this->settings, $http)));
-        $this->refusing = new Maintenance(false);
+        $this->connection = new Connection($options->settle(), $http ?? new CurlHttp());
     }
 
     /**
@@ -55,7 +35,7 @@ final class Ropia
      *
      * Call it once while your application starts. In a process that lives —
      * a worker, a command — call it again whenever you want the newest
-     * ruleset: it only reaches the network when the one held is older than
+     * ruleset: it only reaches the network when the copy held is older than
      * `pollIntervalMs`, and only in the one process that takes the refresh.
      *
      * @return bool Whether a ruleset is now held. False means every evaluation
@@ -64,18 +44,25 @@ final class Ropia
      */
     public function connect(): bool
     {
-        if ($this->closed) {
-            return $this->evaluator !== null;
-        }
-        $snapshot = $this->feed->current();
-        if ($snapshot !== null && $snapshot !== $this->held) {
-            $this->held = $snapshot;
-            $this->evaluator = new Evaluator($snapshot->document);
-            $this->refusing = self::refusalFrom($snapshot);
-        }
-        $this->connected = $this->feed->lastError() === null;
+        return $this->connection->connect();
+    }
 
-        return $this->evaluator !== null;
+    /**
+     * Holds the stream for a while, taking anything that arrives into use.
+     *
+     * Only for `updates: 'stream'`. Call it in a loop in a process whose job is
+     * to keep the ruleset current, which is what `bin/ropia-sync` does, or
+     * between pieces of work in a process that lives. It comes back when the
+     * time is up, and sooner only if the SDK has given up.
+     *
+     * @param float $seconds How long to give it.
+     * @return bool Whether a ruleset is now held.
+     * @throws LogicException If this client polls, because a polling client has
+     * no stream to hold and quietly doing nothing would hide that.
+     */
+    public function listen(float $seconds): bool
+    {
+        return $this->connection->listen($seconds);
     }
 
     /**
@@ -103,7 +90,7 @@ final class Ropia
      */
     public function isOnDetail(string $key, array $context = [], bool $whenUnknown = false): FlagResult
     {
-        return $this->evaluator?->flag($key, $context, $whenUnknown)
+        return $this->connection->evaluator()?->flag($key, $context, $whenUnknown)
             ?? new FlagResult($whenUnknown, Reason::NOT_FOUND);
     }
 
@@ -126,7 +113,7 @@ final class Ropia
      */
     public function configDetail(string $key, mixed $whenUnknown, array $context = []): ConfigResult
     {
-        return $this->evaluator?->config($key, $context, $whenUnknown)
+        return $this->connection->evaluator()?->config($key, $context, $whenUnknown)
             ?? new ConfigResult($whenUnknown, Reason::NOT_FOUND);
     }
 
@@ -147,56 +134,32 @@ final class Ropia
      */
     public function isAllowedDetail(string $key, array $context = []): Result
     {
-        return $this->evaluator?->entitlement($key, $context) ?? new Result(false, Reason::NOT_FOUND);
+        return $this->connection->evaluator()?->entitlement($key, $context) ?? new Result(false, Reason::NOT_FOUND);
     }
 
     /** Whether the guarded path is blocked. A switch that is unknown lets the path run. */
     public function isKilled(string $key): bool
     {
-        return $this->evaluator?->killSwitch($key)->value ?? false;
+        return $this->connection->evaluator()?->killSwitch($key)->value ?? false;
     }
 
     /** Whether requests should be refused now, and what to answer them with. */
     public function maintenance(): Maintenance
     {
-        $refused = $this->evaluator?->maintenance(microtime(true) * 1000)->value ?? false;
+        $refused = $this->connection->evaluator()?->maintenance(microtime(true) * 1000)->value ?? false;
 
-        return $refused ? $this->refusing : new Maintenance(false);
+        return $refused ? $this->connection->refusal() : new Maintenance(false);
     }
 
     /** The connection and the ruleset now answering evaluations. */
     public function status(): Status
     {
-        $error = $this->feed->lastError();
-
-        return new Status(
-            connected: $this->connected,
-            gaveUp: $error !== null && $error->fatal,
-            closed: $this->closed,
-            updates: $this->settings->updates,
-            version: $this->held?->version(),
-            publishedAt: $this->held?->document['publishedAt'] ?? null,
-            lastError: $error,
-        );
+        return $this->connection->status();
     }
 
-    /** What the console says to tell callers while maintenance mode is on. */
-    private static function refusalFrom(Snapshot $snapshot): Maintenance
-    {
-        $config = $snapshot->document['maintenanceMode']['config'];
-
-        return new Maintenance(
-            true,
-            $config['maintenanceMessage'] ?? '',
-            $config['httpResponse'] ?? '',
-            $config['retryAfterSeconds'] ?? 0,
-        );
-    }
-
-    /** Stops refreshing. The ruleset already held keeps answering evaluations. */
+    /** Stops refreshing and ends any stream. The ruleset already held keeps answering evaluations. */
     public function close(): void
     {
-        $this->closed = true;
-        $this->connected = false;
+        $this->connection->close();
     }
 }
