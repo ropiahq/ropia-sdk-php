@@ -10,9 +10,10 @@ use Throwable;
 /**
  * What went wrong reaching Ropia, as an error the application can read.
  *
- * Evaluation never raises one of these. They reach you through
- * {@see Ropia::status()} and the listener you pass {@see Ropia::onError()},
- * because an application must keep serving whether or not Ropia is reachable.
+ * Evaluation never raises one of these, because an application must keep
+ * serving whether or not Ropia is reachable. They reach you through
+ * `$ropia->status()->lastError`, which is cleared by the next contact that
+ * succeeds.
  */
 final class RopiaError extends RuntimeException
 {
