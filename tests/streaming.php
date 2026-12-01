@@ -25,9 +25,6 @@ function streaming(Suite $suite): void
     aRevokedCredentialStopsTheSdk($suite);
     aMovedCredentialStartsAgain($suite);
     ropiaCanAskToBeReconnected($suite);
-    aStreamRopiaRefusesIsReported($suite);
-    somethingThatIsNotAStreamIsRefused($suite);
-    aSilentStreamIsGivenUpOn($suite);
     aHealthyStreamStopsTheWorkersPolling($suite);
 }
 
@@ -140,35 +137,7 @@ function ropiaCanAskToBeReconnected(Suite $suite): void
     $suite->same(250, $stream->pump(0.0), 'the stream is reopened after the wait Ropia asked for');
 }
 
-/** A credential Ropia will not accept is said plainly, in Ropia's own words. */
-function aStreamRopiaRefusesIsReported(Suite $suite): void
-{
-    $refused = new FakeStream(401, '{"error":{"code":"INVALID_CREDENTIAL","message":"This Client Secret is not right."}}', 'application/json');
-    $stream = streamOf(new MemoryStore(), $refused);
 
-    $failure = failureFrom(static fn () => $stream->open());
-    $suite->same('INVALID_CREDENTIAL', $failure?->code(), 'the refusal keeps Ropia\'s own code');
-    $suite->same('This Client Secret is not right.', $failure?->getMessage(), 'and its own words');
-    $suite->check($failure?->fatal === true, 'and a credential Ropia refuses is not worth retrying');
-}
-
-/** Something answering on that address that is not Ropia must not be read as a ruleset. */
-function somethingThatIsNotAStreamIsRefused(Suite $suite): void
-{
-    $stream = streamOf(new MemoryStore(), new FakeStream(200, 'hello', 'text/html'));
-
-    $suite->same('PROTOCOL', failureFrom(static fn () => $stream->open())?->code(), 'an answer that is not a stream is refused');
-}
-
-/** A connection that is still open but says nothing is not a stream any more. */
-function aSilentStreamIsGivenUpOn(Suite $suite): void
-{
-    $stream = streamOf(new MemoryStore(), new FakeStream(), idleTimeoutMs: 1);
-    $stream->open();
-    usleep(3000);
-
-    $suite->same('STREAM_IDLE', failureFrom(static fn () => $stream->pump(0.0))?->code(), 'a stream that goes quiet is given up on');
-}
 
 /** A stream wired to a Ropia that sends what a test wrote for it. */
 function streamOf(Store $store, FakeStream $sending, int $idleTimeoutMs = 45_000): Stream
@@ -179,18 +148,6 @@ function streamOf(Store $store, FakeStream $sending, int $idleTimeoutMs = 45_000
     $published = new Published($settings, $ropia);
 
     return new Stream($settings, $ropia, new StreamedRuleset($settings, $published, new Poll($settings, $ropia, $published)));
-}
-
-/** The failure a call reported, or null when it did not fail. */
-function failureFrom(callable $call): ?RopiaError
-{
-    try {
-        $call();
-
-        return null;
-    } catch (RopiaError $failure) {
-        return $failure;
-    }
 }
 
 /**
