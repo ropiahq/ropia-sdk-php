@@ -21,8 +21,8 @@ final class Override
             return null;
         }
         foreach ($overrides as $override) {
-            if ($override['targetId'] === $targetId) {
-                return (bool) $override['value'];
+            if (($override['targetId'] ?? null) === $targetId) {
+                return ($override['value'] ?? false) === true;
             }
         }
 
