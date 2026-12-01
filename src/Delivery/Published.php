@@ -6,8 +6,6 @@ namespace Ropia\Delivery;
 
 use Ropia\Address;
 use Ropia\RopiaError;
-use Ropia\Ruleset\Document;
-use Ropia\Ruleset\RulesetError;
 use Ropia\Settings;
 
 /**
@@ -53,12 +51,7 @@ final class Published
      */
     public function document(string $url): array
     {
-        $reply = $this->fetch($url);
-        try {
-            return Document::parse($reply->body);
-        } catch (RulesetError $refusal) {
-            throw new RopiaError('RULESET_REJECTED', $refusal->getMessage(), cause: $refusal);
-        }
+        return Incoming::document($this->fetch($url)->body);
     }
 
     /**
