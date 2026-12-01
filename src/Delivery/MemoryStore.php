@@ -30,6 +30,13 @@ final class MemoryStore implements Store
         $this->held = $snapshot;
     }
 
+    public function confirm(): void
+    {
+        if ($this->held !== null) {
+            $this->held = new Snapshot($this->held->document, microtime(true), $this->held->pointerUrl);
+        }
+    }
+
     /** There is no other process to take it, so only the wait after a failure can refuse. */
     public function claimRefresh(int $quietSeconds): bool
     {
