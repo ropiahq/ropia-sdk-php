@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ropia\Tests;
 
+use ErrorException;
+
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/Suite.php';
 require __DIR__ . '/Canonical.php';
@@ -11,10 +13,22 @@ require __DIR__ . '/conformance.php';
 require __DIR__ . '/FakeRopia.php';
 require __DIR__ . '/ruleset.php';
 require __DIR__ . '/delivery.php';
+require __DIR__ . '/client.php';
+
+// A warning in a customer's log is a defect, so the suite treats one as a failure.
+set_error_handler(static function (int $level, string $message, string $file, int $line): bool {
+    if ((error_reporting() & $level) === 0) {
+        return false;
+    }
+
+    throw new ErrorException($message, 0, $level, $file, $line);
+});
 
 $suite = new Suite();
 conformance($suite);
 documents($suite);
 patches($suite);
+aSparseDocumentIsRead($suite);
 delivery($suite);
+client($suite);
 exit($suite->report());
