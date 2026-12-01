@@ -13,6 +13,7 @@ use Ropia\Delivery\Reply;
 use Ropia\Delivery\Snapshot;
 use Ropia\Delivery\Store;
 use Ropia\Settings;
+use Ropia\Telemetry\PooledCounts;
 
 const ROPIA = 'http://localhost:8081';
 const DELIVERY = ROPIA . '/v1/sdk/delivery';
@@ -180,8 +181,14 @@ function feedFor(FakeRopia $ropia, Store $store, int $pollIntervalMs = 30_000): 
 }
 
 /** Settings pointing at a Ropia on this machine, which is the one place plain HTTP is allowed. */
-function settingsFor(Store $store, int $pollIntervalMs = 30_000): Settings
-{
+function settingsFor(
+    Store $store,
+    int $pollIntervalMs = 30_000,
+    string $updates = 'poll',
+    int $idleTimeoutMs = 45_000,
+    bool $reportUsage = false,
+    ?PooledCounts $counts = null,
+): Settings {
     return new Settings(
         streamUrl: ROPIA . '/v1/sdk/stream',
         rulesetUrl: RULESET,
@@ -189,14 +196,15 @@ function settingsFor(Store $store, int $pollIntervalMs = 30_000): Settings
         telemetryUrl: ROPIA . '/v1/sdk/telemetry',
         headers: ['Authorization' => 'Basic c2VjcmV0'],
         store: $store,
-        updates: 'poll',
+        counts: $counts ?? new PooledCounts(scratch(), 'counts'),
+        updates: $updates,
         allowInsecureHttp: false,
-        reportUsage: false,
+        reportUsage: $reportUsage,
         recordExperimentAssignments: false,
         pollIntervalMs: $pollIntervalMs,
         requestTimeoutMs: 5_000,
         connectTimeoutMs: 5_000,
-        idleTimeoutMs: 45_000,
+        idleTimeoutMs: $idleTimeoutMs,
         retryBaseMs: 1_000,
         retryMaxMs: 60_000,
     );
