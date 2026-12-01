@@ -90,6 +90,20 @@ final class Ropia
      */
     public function isOnDetail(string $key, array $context = [], bool $whenUnknown = false): FlagResult
     {
+        $reporter = $this->connection->reporter();
+        if ($reporter === null || !$reporter->counting()) {
+            return $this->answer($key, $context, $whenUnknown);
+        }
+        $started = hrtime(true);
+        $result = $this->answer($key, $context, $whenUnknown);
+        $reporter->observe($key, $result, (hrtime(true) - $started) / 1000, $context);
+
+        return $result;
+    }
+
+    /** What {@see isOn} and {@see isOnDetail} share, with nothing counted. */
+    private function answer(string $key, array $context, bool $whenUnknown): FlagResult
+    {
         return $this->connection->evaluator()?->flag($key, $context, $whenUnknown)
             ?? new FlagResult($whenUnknown, Reason::NOT_FOUND);
     }
@@ -149,6 +163,16 @@ final class Ropia
         $refused = $this->connection->evaluator()?->maintenance(microtime(true) * 1000)->value ?? false;
 
         return $refused ? $this->connection->refusal() : new Maintenance(false);
+    }
+
+    /**
+     * Sends what has been counted without waiting for the next report to fall
+     * due: for a process about to stop, or an application that would rather
+     * report at a moment of its own choosing. It never raises.
+     */
+    public function flush(): void
+    {
+        $this->connection->flush();
     }
 
     /** The connection and the ruleset now answering evaluations. */
