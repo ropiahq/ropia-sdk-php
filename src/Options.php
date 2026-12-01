@@ -33,6 +33,11 @@ final class Options
      * to be held by; `bin/ropia-sync` holds one beside your application
      * instead. Asking for `stream` where it cannot work is refused here rather
      * than quietly turned into polling.
+     * @param string|null $storeDirectory Where the ruleset file is kept.
+     * Defaults to a `ropia` directory in the system temporary directory. Set
+     * it, to the same place in your application and in `bin/ropia-sync`, if
+     * those two do not share a temporary directory: systemd gives a PHP-FPM
+     * pool a private one by default, and then the two would never meet.
      * @param Store|null $store Where the ruleset lives between requests.
      * Defaults to a file in the system temporary directory, which lets the
      * next request and `bin/ropia-sync` share the same copy.
@@ -64,6 +69,7 @@ final class Options
         public readonly ?string $baseUrl = null,
         public readonly ?string $environment = null,
         public readonly string $updates = 'poll',
+        public readonly ?string $storeDirectory = null,
         public readonly ?Store $store = null,
         public readonly int $pollIntervalMs = 30_000,
         public readonly int $requestTimeoutMs = 5_000,
@@ -168,7 +174,9 @@ final class Options
     private function defaultStore(): Store
     {
         return new FileStore(
-            sys_get_temp_dir() . '/ropia',
+            $this->storeDirectory ?? sys_get_temp_dir() . '/ropia',
+            // From the credential, so an application and the sync command
+            // beside it find the same file without being told its name.
             substr(hash('sha256', $this->clientId), 0, 32),
         );
     }
