@@ -227,18 +227,33 @@ store.
 
 ## What the SDK sends back to Ropia
 
-Counts, not evaluations: how often each flag was checked, how long it took, and
-the names and types of the context attributes your rules use. Never a context
-value, a user id or a target id.
+Counts, not evaluations: how often each flag was checked, what it answered, how
+long it took, and the names and types of the context attributes your rules use.
+Never a context value, a user id or a target id.
 
 Turning on `recordExperimentAssignments` also sends which subject received
 which variant. That carries the id the experiment assigns by, which identifies
 your end users, so it is off until you say otherwise.
 
-## Not built yet
+Every worker adds what it counted to a file beside the ruleset, and whichever
+process is due sends the lot as one report. A pool of fifty therefore reports
+once rather than fifty times, with counts that add up across all of them.
 
-Reporting is not wired up in this release: `reportUsage` and
-`recordExperimentAssignments` are accepted and nothing is sent yet.
+Who sends it depends on what you run:
+
+- `bin/ropia-sync`, when you run it. This is the best place for it: that
+  process is not answering anybody's request.
+- Otherwise, a PHP-FPM worker as its request ends. It hands the reply to the
+  caller first, with `fastcgi_finish_request()`, so nobody waits for a report.
+- On any other web server interface, workers only pool what they counted.
+  Call `$ropia->flush()` after you have sent your response, or run the sync
+  command, or the counts will sit there.
+
+`flush()` sends what has been counted straight away, wherever you call it. A
+command that does a piece of work and exits should call it, or `close()`,
+before it stops.
+
+Set `reportUsage: false` to count and send nothing at all.
 
 ## Working on the SDK itself
 
