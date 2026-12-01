@@ -22,6 +22,16 @@ interface Store
     public function write(Snapshot $snapshot): void;
 
     /**
+     * Records that Ropia has confirmed the ruleset held is still the newest.
+     *
+     * A process holding a stream calls this on every heartbeat, which is what
+     * stops the workers beside it polling for a ruleset that is already
+     * current. If that process dies, nothing confirms, and the workers go back
+     * to polling within one interval.
+     */
+    public function confirm(): void;
+
+    /**
      * Asks to be the one process that refreshes now.
      *
      * @param int $quietSeconds How long every other process waits if this
