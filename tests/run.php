@@ -17,6 +17,7 @@ require __DIR__ . '/delivery.php';
 require __DIR__ . '/client.php';
 require __DIR__ . '/events.php';
 require __DIR__ . '/streaming.php';
+require __DIR__ . '/reporting.php';
 
 // A warning in a customer's log is a defect, so the suite treats one as a failure.
 set_error_handler(static function (int $level, string $message, string $file, int $line): bool {
@@ -36,4 +37,5 @@ delivery($suite);
 client($suite);
 events($suite);
 streaming($suite);
+reporting($suite);
 exit($suite->report());
