@@ -162,13 +162,17 @@ ask for the stream with `updates: 'stream'` and give it time with `listen()`:
 
 ```php
 while ($job = $queue->next()) {
-    $ropia->listen(0.0);   // takes whatever has arrived, and comes straight back
+    $ropia->listen(0.0);   // takes in whatever has arrived
     $this->handle($job);
 }
 ```
 
-`listen($seconds)` waits that long for Ropia to say something, so pass a longer
-time in a process whose only job is to keep the ruleset current.
+`listen($seconds)` waits that long for Ropia to say something. Zero does not
+wait, but it does take one turn, so a loop like this keeps up without ever
+sitting idle. The first call opens the stream, so it takes as long as
+connecting takes; the ones after it come back as soon as there is nothing
+more to read. Pass a longer time in a process whose only job is to keep the
+ruleset current.
 
 Asking for `updates: 'stream'` under PHP-FPM is refused when the client is
 built, rather than quietly turned into polling: a customer who asked for
@@ -245,9 +249,11 @@ Who sends it depends on what you run:
   process is not answering anybody's request.
 - Otherwise, a PHP-FPM worker as its request ends. It hands the reply to the
   caller first, with `fastcgi_finish_request()`, so nobody waits for a report.
-- On any other web server interface, workers only pool what they counted.
-  Call `$ropia->flush()` after you have sent your response, or run the sync
-  command, or the counts will sit there.
+- On any other web server interface, such as mod_php, a worker sends at the
+  end of a request too, but PHP has not handed the response over yet, so that
+  one request does wait for the report. It is roughly one request in every
+  five minutes. Call `$ropia->flush()` yourself after you have responded, or
+  run the sync command, to take it off the request altogether.
 
 `flush()` sends what has been counted straight away, wherever you call it. A
 command that does a piece of work and exits should call it, or `close()`,
