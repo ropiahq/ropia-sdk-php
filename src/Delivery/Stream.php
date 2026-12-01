@@ -57,6 +57,14 @@ final class Stream
 
         $stream = $this->http->stream($this->settings->streamUrl, $headers, $this->settings->connectTimeoutMs);
         $this->open = $stream;
+        if ($stream->status() === 0) {
+            // No answer at all, so there is no status to report and nothing
+            // for Rejection to read. "Ropia answered 0" would tell an operator
+            // nothing about what to do next.
+            $this->close();
+
+            throw new RopiaError('NETWORK', 'Ropia could not be reached: it did not answer at ' . $this->settings->streamUrl . '.');
+        }
         if ($stream->status() !== 200) {
             $failure = Rejection::of(new Reply($stream->status(), (string) $stream->read(1.0)));
             $this->close();
