@@ -30,4 +30,14 @@ interface Http
      * @throws RopiaError With code `NETWORK` if the request could not be completed.
      */
     public function post(string $url, array $headers, string $body, int $timeoutMs): Reply;
+
+    /**
+     * Opens a stream and leaves it open.
+     *
+     * @param array<string, string> $headers Sent as given.
+     * @param int $connectTimeoutMs How long to wait for Ropia to answer at all.
+     * The stream itself has no limit: it is meant to stay open, and the caller
+     * watches for silence instead.
+     */
+    public function stream(string $url, array $headers, int $connectTimeoutMs): EventStream;
 }
