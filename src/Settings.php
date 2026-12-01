@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ropia;
 
 use Ropia\Delivery\Store;
+use Ropia\Telemetry\PooledCounts;
 
 /**
  * Everything the client needs, with every option checked and defaulted. One of
@@ -21,6 +22,8 @@ final class Settings
         public readonly string $telemetryUrl,
         public readonly array $headers,
         public readonly Store $store,
+        /** Where a pool of workers puts what it counted. */
+        public readonly PooledCounts $counts,
         /** `poll` or `stream`, as the application asked and the runtime allows. */
         public readonly string $updates,
         public readonly bool $allowInsecureHttp,
