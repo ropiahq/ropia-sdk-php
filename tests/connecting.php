@@ -19,6 +19,7 @@ function connecting(Suite $suite): void
     somethingThatIsNotAStreamIsRefused($suite);
     aSilentStreamIsGivenUpOn($suite);
     listeningForNoTimeStillTakesATurn($suite);
+    aRopiaThatNeverAnswersIsSaidPlainly($suite);
 }
 
 /** A credential Ropia will not accept is said plainly, in Ropia's own words. */
@@ -69,4 +70,24 @@ function listeningForNoTimeStillTakesATurn(Suite $suite): void
     $suite->same(1, $ropia->timesAsked('STREAM ' . $settings->streamUrl), 'asking for no time still opens the stream');
     $listener->listen(0.0);
     $suite->check($listener->connected(), 'and the next turn reads from it');
+}
+
+/**
+ * A Ropia that never answers has no status to report. "Ropia answered 0"
+ * would tell whoever reads the log nothing about what to do next.
+ */
+function aRopiaThatNeverAnswersIsSaidPlainly(Suite $suite): void
+{
+    $stream = streamOf(new MemoryStore(), new FakeStream(0, '', ''));
+
+    $failure = failureFrom(static fn () => $stream->open());
+    $suite->same('NETWORK', $failure?->code(), 'a stream that got no answer is a network failure');
+    $suite->check(
+        str_contains($failure?->getMessage() ?? '', 'could not be reached'),
+        'said in words an operator can act on',
+    );
+    $suite->check(
+        !str_contains($failure?->getMessage() ?? '', 'answered 0'),
+        'and never as a status nobody sent',
+    );
 }
