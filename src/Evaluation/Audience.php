@@ -1,0 +1,139 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ropia\Evaluation;
+
+/**
+ * Whether the facts about a caller match a condition, a rule, a segment or a
+ * flag's targeting. It holds the document's segments, never one caller's
+ * facts, so one of these serves every evaluation against a ruleset.
+ */
+final class Audience
+{
+    private const MAX_SEGMENT_DEPTH = 10;
+
+    /** @param array<string, array<string, mixed>> $segments Every segment in the document, by id. */
+    public function __construct(private readonly array $segments)
+    {
+    }
+
+    /**
+     * The id of the rule or segment that let this caller into a flag's
+     * audience.
+     *
+     * @param array<string, mixed> $targeting The flag's targeting.
+     * @return string|null Null when the caller is outside the audience.
+     * @throws UnknownValue If the targeting mode is one this SDK does not know.
+     */
+    public function matched(array $targeting, Facts $facts): ?string
+    {
+        if ($targeting['mode'] === 'segment') {
+            $segmentId = $targeting['segmentId'] ?? null;
+
+            return is_string($segmentId) && $this->segment($segmentId, 1, $facts) ? $segmentId : null;
+        }
+        if ($targeting['mode'] === 'rules') {
+            foreach ($targeting['rules'] as $rule) {
+                if ($this->rule($rule, $facts)) {
+                    return $rule['id'];
+                }
+            }
+
+            return null;
+        }
+
+        throw new UnknownValue('targeting mode');
+    }
+
+    /**
+     * Decides one rule: all of its conditions, or any of them.
+     *
+     * @param array<string, mixed> $rule
+     * @return bool A rule with no conditions matches nobody.
+     * @throws UnknownValue If `match` is neither `all` nor `any`.
+     */
+    public function rule(array $rule, Facts $facts): bool
+    {
+        $all = $rule['match'] === 'all';
+        if (!$all && $rule['match'] !== 'any') {
+            throw new UnknownValue('match mode');
+        }
+        if ($rule['conditions'] === []) {
+            return false;
+        }
+        foreach ($rule['conditions'] as $condition) {
+            if ($this->condition($condition, $facts) !== $all) {
+                return !$all;
+            }
+        }
+
+        return $all;
+    }
+
+    /**
+     * Whether the caller is in a segment.
+     *
+     * A segment's own rules are ORed together; segments it references are
+     * ANDed. One with no rules of its own matches only through its references.
+     *
+     * @param int $depth How many references deep this call already is.
+     * @return bool An unknown id never matches, and neither does a chain
+     * deeper than ten, which is also what ends a cycle.
+     */
+    private function segment(string $segmentId, int $depth, Facts $facts): bool
+    {
+        $segment = $this->segments[$segmentId] ?? null;
+        if ($segment === null || $depth > self::MAX_SEGMENT_DEPTH) {
+            return false;
+        }
+        $local = $segment['rules'] === [] && $segment['referencedSegmentIds'] !== [];
+        foreach ($segment['rules'] as $rule) {
+            if ($this->rule($rule, $facts)) {
+                $local = true;
+                break;
+            }
+        }
+        if (!$local) {
+            return false;
+        }
+        foreach ($segment['referencedSegmentIds'] as $reference) {
+            if (!$this->segment($reference, $depth + 1, $facts)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Decides one condition of a rule.
+     *
+     * An attribute that is missing, null, a list or an object has no value, so
+     * only `not_exists` is true of it.
+     *
+     * @param array<string, mixed> $condition An attribute, an operator and a value.
+     * @throws UnknownValue If the operator is one this SDK does not know, or
+     * its own value is not of the kind the operator reads.
+     */
+    private function condition(array $condition, Facts $facts): bool
+    {
+        $operator = $condition['operator'];
+        $raw = $facts->attribute($condition['attribute']);
+        $got = Value::text($raw);
+        if ($operator === 'exists') {
+            return $got !== null;
+        }
+        if ($operator === 'not_exists') {
+            return $got === null;
+        }
+        if (Operator::isNumber($operator)) {
+            return Operator::compareNumbers($operator, $raw, $condition['value']);
+        }
+        if (Operator::isVersion($operator)) {
+            return Operator::compareVersions($operator, $got, $condition['value']);
+        }
+
+        return Operator::compareText($operator, $got, $condition['value'], $condition['ignoreCase'] === true);
+    }
+}
