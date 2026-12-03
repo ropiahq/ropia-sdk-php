@@ -92,8 +92,14 @@ final class Evaluator
         } catch (UnknownValue) {
             return null;
         }
+        if ($subjectId === null) {
+            return null;
+        }
+        // Which run of the experiment this was. A report may wait a day to be
+        // delivered, and another run can be live on this flag by then.
+        $runId = $this->flags[$key]['experiment']['runId'] ?? '';
 
-        return $subjectId === null ? null : ['unit' => $unit, 'subjectId' => $subjectId];
+        return ['unit' => $unit, 'subjectId' => $subjectId, 'runId' => is_string($runId) ? $runId : ''];
     }
 
     /**
