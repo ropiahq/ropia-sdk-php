@@ -49,9 +49,9 @@ final class Published
      * @throws RopiaError If it cannot be downloaded, or is not the content its
      * checksum was taken over.
      */
-    public function document(string $url): array
+    public function document(string $url, ?int $timeoutMs = null): array
     {
-        return Incoming::document($this->fetch($url)->body);
+        return Incoming::document($this->fetch($url, $timeoutMs)->body);
     }
 
     /**
@@ -59,12 +59,16 @@ final class Published
      * SDK may use, which stops Ropia moving a process onto plain HTTP, and
      * with `DOWNLOAD_FAILED` when it did not answer.
      */
-    private function fetch(string $url): Reply
+    private function fetch(string $url, ?int $timeoutMs = null): Reply
     {
         if (!Address::allowed($url, $this->settings->allowInsecureHttp)) {
             throw new RopiaError('PROTOCOL', 'Ropia named a download address that is not https.');
         }
-        $reply = $this->http->get($url, ['Accept' => 'application/json'], $this->settings->requestTimeoutMs);
+        $reply = $this->http->get(
+            $url,
+            ['Accept' => 'application/json'],
+            min($timeoutMs ?? $this->settings->requestTimeoutMs, $this->settings->requestTimeoutMs),
+        );
         if ($reply->status !== 200) {
             throw new RopiaError(
                 'DOWNLOAD_FAILED',
