@@ -29,19 +29,28 @@ final class Exposures
      *
      * @param float $now Milliseconds since the epoch.
      */
-    public function add(string $flagKey, string $exposureUnit, string $subjectId, string $variantId, float $now): void
+    public function add(string $flagKey, string $exposureUnit, string $subjectId, string $variantId, float $now, string $runId = ''): void
     {
-        $id = $flagKey . "\n" . $subjectId;
+        // Told apart by run: the same person in a later run of the same
+        // experiment is a new assignment, not the old one again.
+        $id = $flagKey . "\n" . $runId . "\n" . $subjectId;
         $at = Window::at($now);
         if (isset($this->seen[$id])) {
-            $this->seen[$id]['lastExposedAt'] = $at;
+            // The first variant a subject was given is the one that counts,
+            // here and at Ropia, which refuses a second variant for a subject
+            // within a run. The time it was last seen must describe that
+            // variant, though: moving it on because a different one was
+            // observed dated the record by an event it does not stand for.
+            if (($this->seen[$id]['variantId'] ?? null) === $variantId) {
+                $this->seen[$id]['lastExposedAt'] = $at;
+            }
 
             return;
         }
         if (count($this->seen) >= self::MOST || strlen($subjectId) > self::MAX_SUBJECT_LENGTH) {
             return;
         }
-        $this->seen[$id] = [
+        $exposure = [
             'exposureUnit' => $exposureUnit,
             'firstExposedAt' => $at,
             'flagKey' => $flagKey,
@@ -49,6 +58,11 @@ final class Exposures
             'subjectId' => $subjectId,
             'variantId' => $variantId,
         ];
+        // Left out where Ropia names no run, which it does not have to.
+        if ($runId !== '') {
+            $exposure['runId'] = $runId;
+        }
+        $this->seen[$id] = $exposure;
     }
 
     /** Takes in what another worker saw, keeping the earliest and latest time for each subject. */
@@ -61,10 +75,18 @@ final class Exposures
                 }
                 continue;
             }
+            // As in add(): the times on the kept record describe the variant
+            // it holds. Another worker that saw a different variant for this
+            // subject does not get to date this one, or the record would say
+            // a subject was last given a variant it was never given.
+            if (($exposure['variantId'] ?? null) !== ($this->seen[$id]['variantId'] ?? null)) {
+                continue;
+            }
             $this->seen[$id]['firstExposedAt'] = min($this->seen[$id]['firstExposedAt'], $exposure['firstExposedAt']);
             $this->seen[$id]['lastExposedAt'] = max($this->seen[$id]['lastExposedAt'], $exposure['lastExposedAt']);
         }
     }
+
 
     /** @return list<array<string, string>> */
     public function reported(): array
