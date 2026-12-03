@@ -26,6 +26,18 @@ final class Listener
     /** When the stream may be opened again, as seconds since the epoch. */
     private float $openAfter = 0.0;
 
+    /** When the stream now open was opened, as seconds since the epoch. */
+    private float $openedAt = 0.0;
+
+    /**
+     * How long a stream has to have carried before it counts as healthy.
+     * Opening one is not enough: a stream that opens, says the ruleset is
+     * current and closes would otherwise reset the wait every time, and a
+     * fleet would hammer a server that is answering just well enough to look
+     * alive.
+     */
+    private const HEALTHY_AFTER_SECONDS = 30.0;
+
     public function __construct(
         private readonly Settings $settings,
         private readonly Stream $stream,
@@ -96,15 +108,25 @@ final class Listener
                     return;
                 }
                 $this->stream->open();
-                $this->failures = 0;
+                $this->openedAt = microtime(true);
                 $this->lastError = null;
 
                 return;
             }
             $again = $this->stream->pump($seconds);
             $this->lastError = null;
+            // Sustained, and carrying. A connection Ropia accepted and then
+            // said nothing down is not a working stream however long it stays
+            // open: without the second half of this, thirty seconds of silence
+            // clears the backoff before the idle timeout has even noticed.
+            if ($this->stream->hasCarried() && microtime(true) - $this->openedAt >= self::HEALTHY_AFTER_SECONDS) {
+                $this->failures = 0;
+            }
             if ($again !== null) {
-                $this->openAfter = microtime(true) + $again / 1000;
+                // What Ropia asks for is a floor, never an instruction for
+                // every process it told to come back at the same moment.
+                $this->openAfter = microtime(true)
+                    + ($again + random_int(0, $this->settings->retryBaseMs)) / 1000;
             }
         } catch (RopiaError $failure) {
             $this->failed($failure);
@@ -116,7 +138,8 @@ final class Listener
      *
      * The wait is a random time between zero and a ceiling that doubles with
      * every failure, so a fleet that lost the same server does not all come
-     * back at the same moment.
+     * back at the same moment. A delay Ropia itself asked for is a floor
+     * under that rather than a replacement for it.
      */
     private function failed(RopiaError $failure): void
     {
@@ -128,6 +151,17 @@ final class Listener
         }
         $ceiling = min($this->settings->retryMaxMs, $this->settings->retryBaseMs * 2 ** min($this->failures, 20));
         $this->failures++;
-        $this->openAfter = microtime(true) + ($failure->retryAfterMs ?? random_int(0, (int) $ceiling)) / 1000;
+        // A delay Ropia asked for is a floor with a spread after it, not an
+        // instruction to return at the same instant as everybody else, and
+        // never a shortening of the wait it would otherwise have taken.
+        $local = random_int(0, (int) $ceiling);
+        // A floor, under the wait this process would have taken anyway. Using
+        // the server's number instead of the larger of the two would let a
+        // short Retry-After shorten a backoff that has been growing for a
+        // reason, which is the opposite of what a floor is for.
+        $wait = $failure->retryAfterMs === null
+            ? $local
+            : max($failure->retryAfterMs + random_int(0, $this->settings->retryBaseMs), $local);
+        $this->openAfter = microtime(true) + $wait / 1000;
     }
 }
