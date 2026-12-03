@@ -10,6 +10,8 @@ use Ropia\Delivery\FileStore;
 use Ropia\Delivery\MemoryStore;
 use Ropia\Delivery\Reply;
 use Ropia\Options;
+use Ropia\Evaluation\Evaluator;
+use Ropia\Ruleset\Document;
 use Ropia\Reason;
 use Ropia\Ropia;
 use Ropia\Runtime;
@@ -26,6 +28,9 @@ function client(Suite $suite): void
     $suite->group('client');
     anApplicationAnswersFromTheRuleset($suite);
     anApplicationAnswersBeforeRopiaIsReached($suite);
+    aFlagManyOthersDependOnIsDecidedOnce($suite);
+    aPrerequisiteCycleStillEnds($suite);
+    theLastPositionalOptionKeepsItsMeaning($suite);
 }
 
 /**
@@ -161,4 +166,61 @@ function refusedOption(callable $call): bool
     } catch (InvalidArgumentException) {
         return true;
     }
+}
+
+/**
+ * Each flag depends on the two before it, so every one is reachable by many
+ * routes. Walking each route separately doubles the work per flag added, and
+ * under PHP-FPM that cost lands inside somebody's request.
+ */
+function aFlagManyOthersDependOnIsDecidedOnce(Suite $suite): void
+{
+    $flags = [];
+    for ($i = 0; $i < 30; $i++) {
+        $flags[] = Canonical::flag("f$i", [
+            'prerequisiteFlagKeys' => $i < 2 ? [] : ['f' . ($i - 1), 'f' . ($i - 2)],
+        ]);
+    }
+    $evaluator = new Evaluator(Document::parse(Canonical::document(['flags' => $flags], version: 1)));
+
+    $started = hrtime(true);
+    $result = $evaluator->flag('f29', ['userId' => 'u_1'], false);
+    $tookMs = (hrtime(true) - $started) / 1e6;
+
+    $suite->same(true, $result->value, 'the chain still answers the same way');
+    $suite->check($tookMs < 100, sprintf('a thirty-flag dependency graph took %.1fms', $tookMs));
+}
+
+/**
+ * A cycle still ends, and the answer it gives is never remembered: it is true
+ * of how the flag was reached, not of the context.
+ */
+function aPrerequisiteCycleStillEnds(Suite $suite): void
+{
+    $flags = [
+        Canonical::flag('a', ['prerequisiteFlagKeys' => ['b']]),
+        Canonical::flag('b', ['prerequisiteFlagKeys' => ['a']]),
+    ];
+    $evaluator = new Evaluator(Document::parse(Canonical::document(['flags' => $flags], version: 1)));
+    $suite->same(Reason::PREREQUISITE_FAILED, $evaluator->flag('a', [], false)->reason, 'a cycle ends rather than running on');
+    $suite->same(Reason::PREREQUISITE_FAILED, $evaluator->flag('b', [], false)->reason, 'from either end');
+}
+
+/**
+ * Anything added before an existing argument changes what a caller's
+ * positional argument means. Here that would quietly turn on collecting the
+ * names of context attributes while turning off plain HTTP.
+ */
+function theLastPositionalOptionKeepsItsMeaning(Suite $suite): void
+{
+    $options = new Options(
+        'rp_client_test', 'rp_secret_test', new App('checkout-api'),
+        null, null, 'poll', null, null,
+        30_000, 5_000, 5_000, 45_000, 1_000, 60_000,
+        true, false,
+        true,
+    );
+
+    $suite->same(true, $options->allowInsecureHttp, 'the last argument is still allowInsecureHttp');
+    $suite->same(false, $options->reportAttributeNames, 'and attribute names stay off unless asked for by name');
 }
