@@ -37,11 +37,18 @@ final class FlagDecision
         if ($flag === null) {
             return new FlagResult($fallback, Reason::NOT_FOUND);
         }
-        try {
-            return $this->resolve($flag, $facts, $visiting);
-        } catch (UnknownValue) {
-            return new FlagResult(($flag['defaultFallback'] ?? '') === 'on', Reason::ERROR);
+        $held = $facts->flagHeld($key);
+        if ($held !== null) {
+            return $held;
         }
+
+        return $facts->rememberingFlag($key, function () use ($flag, $facts, $visiting): FlagResult {
+            try {
+                return $this->resolve($flag, $facts, $visiting);
+            } catch (UnknownValue) {
+                return new FlagResult(($flag['defaultFallback'] ?? '') === 'on', Reason::ERROR);
+            }
+        });
     }
 
     /**
@@ -98,7 +105,12 @@ final class FlagDecision
         }
         $visiting[$flag['flagKey']] = true;
         foreach ($prerequisites as $prerequisite) {
-            if (isset($visiting[$prerequisite]) || !$this->of($prerequisite, false, $facts, $visiting)->value) {
+            if (isset($visiting[$prerequisite])) {
+                $facts->truncate();
+
+                return true;
+            }
+            if (!$this->of($prerequisite, false, $facts, $visiting)->value) {
                 return true;
             }
         }
