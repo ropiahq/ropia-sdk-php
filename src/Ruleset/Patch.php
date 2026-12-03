@@ -61,9 +61,35 @@ final class Patch
      * @param array<string, mixed> $document
      * @param array<string, mixed> $patch
      * @return array<string, mixed>
+     * @throws RulesetError If the patch was worked out from a different
+     * document at that version. A change applied to the wrong one would leave
+     * this process holding content nobody else has, under a version everybody
+     * shares, with nothing able to tell.
      */
     public static function applyTo(array $document, array $patch): array
     {
+        // Presence, not type: a server that omitted the field sends nothing
+        // and is taken at its word, while one that sent an explicit null has
+        // said something this SDK cannot check.
+        $named = array_key_exists('baseChecksum', $patch);
+        $base = $patch['baseChecksum'] ?? null;
+        // A server too old to say which document it patched sends nothing
+        // here, and is taken at its word. One that says something has to say
+        // it properly: a number or an object there is a patch this SDK cannot
+        // check, and letting it through would be the same as not having the
+        // field at all.
+        if ($named && !is_string($base)) {
+            throw new RulesetError(
+                'The ruleset patch to version ' . var_export($patch['version'] ?? null, true)
+                . ' names the document it was worked out from in a form this SDK cannot read.'
+            );
+        }
+        if (is_string($base) && $base !== ($document['checksum'] ?? null)) {
+            throw new RulesetError(
+                'The ruleset patch to version ' . var_export($patch['version'] ?? null, true)
+                . ' was worked out from a different version ' . var_export($patch['base'] ?? null, true) . '.'
+            );
+        }
         foreach (self::COLLECTIONS as $collection => $key) {
             if (isset($patch[$collection])) {
                 $document[$collection] = self::merge($document[$collection], $patch[$collection], $key);
