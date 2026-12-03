@@ -23,6 +23,10 @@
         "ext-hash": "*",
         "ext-json": "*"
     },
+    "suggest": {
+        "ext-zlib": "Compresses a large usage report before it is sent. Without it the report is sent uncompressed.",
+        "ext-pcntl": "Lets the ropia-sync command finish the round it is in and stop cleanly when asked to stop."
+    },
     "autoload": {
         "psr-4": {
             "Ropia\\": "src/"
@@ -41,5 +45,16 @@
     },
     "bin": [
         "bin/ropia-sync"
-    ]
+    ],
+    "archive": {
+        "exclude": [
+            "/reviews",
+            "/e2e",
+            "/tests",
+            "/conformance",
+            "/WORKFLOW.md",
+            "/.gitignore",
+            "/.gitattributes"
+        ]
+    }
 }
