@@ -1,2 +1,6 @@
 /vendor/
 composer.lock
+
+# Review reports and their reproduction bundles. Evidence for a release,
+# not part of one, and not something a consumer should download.
+/reviews/
