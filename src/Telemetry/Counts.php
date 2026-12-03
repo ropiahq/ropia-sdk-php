@@ -21,8 +21,13 @@ final class Counts
 
     private const MAX_OUTCOMES = 10_000;
     /**
-     * Contexts looked at for attribute names in one window. What is reported is
-     * the share of contexts carrying an attribute, and a sample gives that.
+     * Evaluations whose context is looked at for attribute names in one
+     * window.
+     *
+     * It counts evaluations, not callers and not distinct contexts: one
+     * request checking fifty flags with one context counts fifty. Nothing may
+     * read this as "how many different people carried this attribute", which
+     * is why gathering names at all is something the application turns on.
      */
     private const MAX_CONTEXTS = 1_000;
 
@@ -35,9 +40,20 @@ final class Counts
 
     private int $contexts = 0;
 
-    /** @param float $since When counting began, in milliseconds since the epoch. */
-    public function __construct(public readonly float $since)
-    {
+    /**
+     * @param float $since When counting began, in milliseconds since the epoch.
+     * @param bool $names Whether to gather the names of the attributes contexts
+     * carry. Off unless the application asked for it, because a context key can
+     * itself be an end user; when it is off no name is ever held, not withheld.
+     * @param int|null $version The ruleset version that produced these counts,
+     * captured as they are counted rather than read when they are sent. Null
+     * before any ruleset is held. Counts of two versions are never merged.
+     */
+    public function __construct(
+        public readonly float $since,
+        private readonly bool $names = false,
+        public readonly ?int $version = null,
+    ) {
         $this->attributes = new Attributes();
         $this->exposures = new Exposures();
     }
@@ -80,19 +96,33 @@ final class Counts
         }
         $this->outcomes[$id]['count']++;
         $this->outcomes[$id]['latencyMicros'][self::bucketFor($micros)]++;
-        if ($this->contexts < self::MAX_CONTEXTS) {
+        // Only while names are being gathered. This is the denominator the
+        // console divides an attribute's sightings by, so counting contexts
+        // nothing looked at would report an attribute as carried by half the
+        // traffic when every context that was sampled carried it.
+        if ($this->names && $this->contexts < self::MAX_CONTEXTS) {
             $this->contexts++;
-            $this->attributes->look($context);
+            if ($this->names) {
+                $this->attributes->look($context);
+            }
         }
     }
 
     /** Notes that a subject received a variant of an experiment. */
-    public function expose(string $flagKey, string $exposureUnit, string $subjectId, string $variantId, float $now): void
+    public function expose(string $flagKey, string $exposureUnit, string $subjectId, string $variantId, float $now, string $runId = ''): void
     {
-        $this->exposures->add($flagKey, $exposureUnit, $subjectId, $variantId, $now);
+        $this->exposures->add($flagKey, $exposureUnit, $subjectId, $variantId, $now, $runId);
     }
 
-    /** Takes in what another worker counted, so a pool reports once rather than fifty times. */
+
+    /**
+     * Takes in what another worker counted, so a pool reports once rather than
+     * fifty times.
+     *
+     * The caller keeps counts of different ruleset versions apart: a report
+     * says which rules produced it, and merging two versions would make that
+     * untrue of half of what it carries.
+     */
     public function absorb(self $other): void
     {
         foreach ($other->outcomes as $id => $outcome) {
@@ -138,12 +168,14 @@ final class Counts
     {
         return [
             'since' => $this->since,
+            'version' => $this->version,
             'outcomes' => $this->outcomes,
             'exposures' => $this->exposures->held(),
             'attributes' => $this->attributes->held(),
             'contexts' => $this->contexts,
         ];
     }
+
 
     /**
      * Reads back what {@see held} wrote.
@@ -152,7 +184,8 @@ final class Counts
      */
     public static function from(array $held): self
     {
-        $counts = new self((float) ($held['since'] ?? 0.0));
+        $version = $held['version'] ?? null;
+        $counts = new self((float) ($held['since'] ?? 0.0), version: is_int($version) ? $version : null);
         $counts->outcomes = is_array($held['outcomes'] ?? null) ? $held['outcomes'] : [];
         $counts->exposures = new Exposures(is_array($held['exposures'] ?? null) ? $held['exposures'] : []);
         $counts->attributes = new Attributes(is_array($held['attributes'] ?? null) ? $held['attributes'] : []);
