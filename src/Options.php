@@ -60,6 +60,13 @@ final class Options
      * experiment assigns by, which identifies your end users.
      * @param bool $allowInsecureHttp Send the credential over plain HTTP to a
      * host that is not this machine.
+     * @param bool $reportAttributeNames Also report the names and types of the
+     * attributes your contexts carry, so the console can tell you a rule is
+     * matching on something nothing sends. Off by default: a context key is a
+     * name to the application that wrote it and an identifier to anything that
+     * reads it, and `['members' => ['alice@example.com' => true]]` is an
+     * ordinary shape. Turn it on once you know your own keys are not your
+     * users.
      * @throws InvalidArgumentException If an option is missing or malformed.
      * Every refusal happens here, before anything reaches the network.
      */
@@ -81,6 +88,9 @@ final class Options
         public readonly bool $reportUsage = true,
         public readonly bool $recordExperimentAssignments = false,
         public readonly bool $allowInsecureHttp = false,
+        // Appended, and it stays last: anything added before an existing
+        // argument silently changes what a caller's positional argument means.
+        public readonly bool $reportAttributeNames = false,
     ) {
         if ($clientId === '' || $clientSecret === '') {
             throw new InvalidArgumentException('clientId and clientSecret are required. Both come from an SDK credential in the Ropia console.');
@@ -144,6 +154,7 @@ final class Options
             allowInsecureHttp: $this->allowInsecureHttp,
             reportUsage: $this->reportUsage,
             recordExperimentAssignments: $this->recordExperimentAssignments,
+            reportAttributeNames: $this->reportAttributeNames,
             pollIntervalMs: $this->pollIntervalMs,
             requestTimeoutMs: $this->requestTimeoutMs,
             connectTimeoutMs: $this->connectTimeoutMs,
