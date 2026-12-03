@@ -24,6 +24,9 @@ final class FakeRopia implements Http
     /** @var array<string, string> The body of the last thing sent to each address, read back out of its gzip. */
     public array $posted = [];
 
+    /** @var array<string, list<string>> Every body sent to each address, in order, for a test that expects several. */
+    public array $postedEach = [];
+
     /** Queues what an address answers. The last reply queued answers every later request to it. */
     public function willAnswer(string $url, Reply $reply): void
     {
@@ -49,6 +52,7 @@ final class FakeRopia implements Http
         $this->posted[$url] = str_starts_with($headers['Content-Encoding'] ?? '', 'gzip')
             ? (string) gzdecode($body)
             : $body;
+        $this->postedEach[$url][] = $this->posted[$url];
 
         return $this->waiting[$url][0] ?? new Reply(202, '');
     }
