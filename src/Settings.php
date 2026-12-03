@@ -29,6 +29,7 @@ final class Settings
         public readonly bool $allowInsecureHttp,
         public readonly bool $reportUsage,
         public readonly bool $recordExperimentAssignments,
+        public readonly bool $reportAttributeNames,
         public readonly int $pollIntervalMs,
         public readonly int $requestTimeoutMs,
         public readonly int $connectTimeoutMs,
