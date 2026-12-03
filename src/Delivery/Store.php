@@ -18,7 +18,13 @@ interface Store
     /** The ruleset held, or null when nothing has been stored yet. */
     public function read(): ?Snapshot;
 
-    /** Replaces what is held. A reader must never see half a document. */
+    /**
+     * Replaces what is held. A reader must never see half a document.
+     *
+     * A store that can also refuse a write worked out from a revision it has
+     * since moved past implements {@see Revised} as well. This SDK uses that
+     * where it is there; a store without it is written to as before.
+     */
     public function write(Snapshot $snapshot): void;
 
     /**
