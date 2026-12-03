@@ -25,6 +25,7 @@ function settingsFor(
     bool $reportUsage = false,
     bool $recordExperimentAssignments = false,
     ?PooledCounts $counts = null,
+    bool $reportAttributeNames = false,
 ): Settings {
     return new Settings(
         streamUrl: ROPIA . '/v1/sdk/stream',
@@ -38,6 +39,7 @@ function settingsFor(
         allowInsecureHttp: false,
         reportUsage: $reportUsage,
         recordExperimentAssignments: $recordExperimentAssignments,
+        reportAttributeNames: $reportAttributeNames,
         pollIntervalMs: $pollIntervalMs,
         requestTimeoutMs: 5_000,
         connectTimeoutMs: 5_000,
