@@ -87,9 +87,29 @@ final class Audience
     private function segment(string $segmentId, int $depth, Facts $facts): bool
     {
         $segment = $this->segments[$segmentId] ?? null;
-        if ($segment === null || $depth > self::MAX_SEGMENT_DEPTH) {
+        if ($segment === null) {
             return false;
         }
+        if ($depth > self::MAX_SEGMENT_DEPTH) {
+            $facts->truncate();
+
+            return false;
+        }
+        $held = $facts->segmentHeld($segmentId, $depth, self::MAX_SEGMENT_DEPTH);
+        if ($held !== null) {
+            return $held;
+        }
+
+        return $facts->rememberingSegment($segmentId, $depth, fn (): bool => $this->segmentBody($segment, $depth, $facts));
+    }
+
+    /**
+     * The body of {@see segment}, with the remembering left to its caller.
+     *
+     * @param array<string, mixed> $segment
+     */
+    private function segmentBody(array $segment, int $depth, Facts $facts): bool
+    {
         $rules = $segment['rules'] ?? [];
         $references = $segment['referencedSegmentIds'] ?? [];
         $local = $rules === [] && $references !== [];
