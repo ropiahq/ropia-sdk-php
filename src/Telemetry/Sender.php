@@ -24,16 +24,40 @@ final class Sender
     ) {
     }
 
+    /** Ropia took the report. */
+    public const ACCEPTED = 'accepted';
+
+    /** Ropia may yet take it: it was throttled, or could not be reached. */
+    public const LATER = 'later';
+
+    /** Ropia refused the credential, so sending anything else is pointless. */
+    public const REFUSED = 'refused';
+
     /**
      * @param array<string, mixed> $batch
-     * @return bool False when Ropia refused the credential, which means
-     * sending anything else is pointless until it changes.
+     * @return self::ACCEPTED|self::LATER|self::REFUSED What became of it. A
+     * batch that may yet be taken is the caller's to keep: Ropia limits how
+     * many reports one runtime may send a minute, and a report dropped
+     * because of that is counting nobody will ever see.
      */
-    public function send(array $batch): bool
+    /** How long Ropia asked this runtime to wait, from the last send. */
+    private ?int $retryAfterMs = null;
+
+    /** The delay Ropia asked for on the last send, if it asked for one. */
+    public function lastRetryAfterMs(): ?int
     {
+        return $this->retryAfterMs;
+    }
+
+    public function send(array $batch): string
+    {
+        $this->retryAfterMs = null;
         $body = (string) json_encode($batch);
         $headers = $this->settings->headers + ['Content-Type' => 'application/json'];
-        if (strlen($body) >= self::GZIP_FROM_BYTES) {
+        // Only where the installation has it. composer.json does not require
+        // ext-zlib, so calling it unconditionally turns a large report into a
+        // fatal error on a PHP this package says it supports.
+        if (strlen($body) >= self::GZIP_FROM_BYTES && function_exists('gzencode')) {
             $compressed = @gzencode($body);
             if (is_string($compressed)) {
                 $body = $compressed;
@@ -43,9 +67,16 @@ final class Sender
         try {
             $reply = $this->http->post($this->settings->telemetryUrl, $headers, $body, $this->settings->requestTimeoutMs);
         } catch (RopiaError) {
-            return true;
+            return self::LATER;
+        }
+        if ($reply->status === 401 || $reply->status === 403) {
+            return self::REFUSED;
+        }
+        $wait = (int) $reply->header('retry-after');
+        if ($wait > 0) {
+            $this->retryAfterMs = min($wait, 300) * 1000;
         }
 
-        return $reply->status !== 401 && $reply->status !== 403;
+        return $reply->status === 429 || $reply->status >= 500 ? self::LATER : self::ACCEPTED;
     }
 }
