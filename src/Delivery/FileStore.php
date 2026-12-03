@@ -10,7 +10,7 @@ use RuntimeException;
  * Keeps the ruleset in a file, which every PHP deployment can do. One file
  * holds the ruleset and a second one carries the refresh claim.
  */
-final class FileStore implements Store
+final class FileStore implements Revised
 {
     private readonly string $path;
 
@@ -53,27 +53,132 @@ final class FileStore implements Store
         // When it was last confirmed is the file's own modified time, so a
         // process holding a stream can say "still current" by touching it
         // rather than by writing the whole document again.
-        return new Snapshot($parts['document'], (float) @filemtime($this->path . '.ruleset'), $parts['pointerUrl']);
+        return new Snapshot(
+            $parts['document'],
+            (float) @filemtime($this->path . '.ruleset'),
+            $parts['pointerUrl'],
+            isset($parts['revision']) && is_int($parts['revision']) ? $parts['revision'] : 0,
+        );
     }
 
     /**
      * Writes to a file of its own and renames it over the last one, because a
      * rename is atomic and a half-written ruleset must never be read.
+     *
+     * Reading what is there and renaming over it happen under one lock. A
+     * rename alone is atomic but not a decision: two processes write to this
+     * file, and one correcting its own copy of an older version would
+     * otherwise undo a newer ruleset another has already fetched, taking
+     * every worker reading the file backwards with it.
      */
     public function write(Snapshot $snapshot): void
     {
-        $written = (string) serialize([
-            'document' => $snapshot->document,
-            'pointerUrl' => $snapshot->pointerUrl,
-        ]);
-        $incoming = $this->path . '.ruleset.' . getmypid();
-        if (@file_put_contents($incoming, $written, LOCK_EX) === strlen($written)) {
-            @chmod($incoming, 0600);
-            @rename($incoming, $this->path . '.ruleset');
+        $this->under(function (?Snapshot $held) use ($snapshot): ?Snapshot {
+            if (!$snapshot->supersedes($held)) {
+                return null;
+            }
+            // Without a revision to check against, a store only ever moves
+            // its own environment forward: a delayed write from the
+            // environment a credential has left looks like a legitimate move.
+            if ($held !== null && $snapshot->environmentKey() !== $held->environmentKey()) {
+                return null;
+            }
 
-            return;
+            return $snapshot;
+        });
+    }
+
+    public function replace(Snapshot $snapshot, ?int $fromRevision): ?Snapshot
+    {
+        $stored = null;
+        $failed = false;
+        $this->under(function (?Snapshot $held) use ($snapshot, $fromRevision, &$stored): ?Snapshot {
+            if (!$snapshot->supersedes($held) || $fromRevision !== ($held?->revision)) {
+                return null;
+            }
+            $stored = new Snapshot(
+                $snapshot->document,
+                $snapshot->confirmedAt,
+                $snapshot->pointerUrl,
+                ($held?->revision ?? 0) + 1,
+            );
+
+            return $snapshot;
+        }, $failed);
+
+        return $failed ? null : $stored;
+    }
+
+    /**
+     * Reads what is held, offers it to a decision, and writes back what that
+     * decision returns, with nothing else touching the file in between.
+     *
+     * A rename is atomic but it is not a decision. Two processes write here,
+     * and one working from a ruleset the other has already moved past would
+     * otherwise take every reader backwards with it.
+     *
+     * @param callable(?Snapshot): ?Snapshot $decide Null to leave it alone.
+     */
+    private function under(callable $decide, ?bool &$failed = null): void
+    {
+        $failed = false;
+        $lock = @fopen($this->path . '.ruleset.lock', 'c');
+        if ($lock !== false) {
+            @chmod($this->path . '.ruleset.lock', 0600);
+            flock($lock, LOCK_EX);
         }
-        @unlink($incoming);
+        try {
+            clearstatcache(true, $this->path . '.ruleset');
+            $held = $this->read();
+            $snapshot = $decide($held);
+            if ($snapshot === null) {
+                return;
+            }
+            $written = (string) serialize([
+                'document' => $snapshot->document,
+                'pointerUrl' => $snapshot->pointerUrl,
+                'revision' => ($held?->revision ?? 0) + 1,
+            ]);
+            $incoming = $this->path . '.ruleset.' . getmypid();
+            if (@file_put_contents($incoming, $written, LOCK_EX) === strlen($written)) {
+                @chmod($incoming, 0600);
+                if (@rename($incoming, $this->path . '.ruleset')) {
+                    return;
+                }
+            }
+            // Nothing reached the file, so nothing was installed. Saying
+            // otherwise would have this process serving a ruleset no reader
+            // can see, and writing its next one against a revision that was
+            // never given out.
+            @unlink($incoming);
+            $failed = true;
+        } finally {
+            if ($lock !== false) {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+        }
+    }
+
+    public function confirmAt(?int $revision): void
+    {
+        $lock = @fopen($this->path . '.ruleset.lock', 'c');
+        if ($lock !== false) {
+            flock($lock, LOCK_EX);
+        }
+        try {
+            clearstatcache(true, $this->path . '.ruleset');
+            // Under the same lock as the read, so a file another binding has
+            // written since is not kept looking current by this one.
+            if ($revision === $this->read()?->revision) {
+                @touch($this->path . '.ruleset');
+            }
+        } finally {
+            if ($lock !== false) {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+        }
     }
 
     public function confirm(): void
