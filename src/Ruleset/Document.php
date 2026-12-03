@@ -72,6 +72,82 @@ final class Document
         return is_array($document['maintenanceMode'] ?? null) && is_string($document['publishedAt'] ?? null);
     }
 
+    /** The field that names each entry of a collection. */
+    private const NAMED_BY = [
+        'flags' => 'flagKey', 'configs' => 'configKey', 'entitlements' => 'entitlementKey',
+        'killSwitches' => 'killSwitchKey', 'segments' => 'id', 'targets' => 'targetId',
+    ];
+
+    /**
+     * Whether two rulesets say the same thing.
+     *
+     * This compares what was read, not the text it was read from, so it needs
+     * no agreement between SDKs about how a ruleset is written out. The order
+     * a collection happens to be held in is not part of it: one built by
+     * applying changes to another arrives in a different order and means the
+     * same thing.
+     *
+     * @param array<string, mixed> $a
+     * @param array<string, mixed> $b
+     */
+    public static function sameRules(array $a, array $b): bool
+    {
+        foreach (self::NAMED_BY as $collection => $key) {
+            if (!self::same(self::byKey($a[$collection] ?? [], $key), self::byKey($b[$collection] ?? [], $key))) {
+                return false;
+            }
+        }
+
+        return self::same($a['maintenanceMode'] ?? null, $b['maintenanceMode'] ?? null);
+    }
+
+    /**
+     * Compares two values the way evaluation would read them.
+     *
+     * Scalars are compared exactly. PHP's loose comparison calls the strings
+     * "01" and "1" equal, and true equal to 1, so a proof using it would
+     * accept a published ruleset that answers differently from the one held
+     * and then leave the held one in place.
+     *
+     * A list keeps its order, because a rule's conditions are evaluated in the
+     * order they are written. A map does not, because the collections are
+     * indexed by key and JSON object order carries no meaning.
+     */
+    private static function same(mixed $a, mixed $b): bool
+    {
+        if (is_array($a) !== is_array($b)) {
+            return false;
+        }
+        if (!is_array($a)) {
+            return $a === $b;
+        }
+        if (count($a) !== count($b)) {
+            return false;
+        }
+        foreach ($a as $key => $value) {
+            // Held by the other side itself, not merely reading as null there.
+            if (!array_key_exists($key, $b) || !self::same($value, $b[$key])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param mixed $items
+     * @return array<string, mixed>
+     */
+    private static function byKey(mixed $items, string $key): array
+    {
+        $out = [];
+        foreach (is_array($items) ? $items : [] as $item) {
+            $out[(string) ($item[$key] ?? '')] = $item;
+        }
+
+        return $out;
+    }
+
     /**
      * Recovers the bytes the checksum was taken over: the canonical document
      * without its three header fields.
