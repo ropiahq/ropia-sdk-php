@@ -88,9 +88,10 @@ final class Options
         public readonly bool $reportUsage = true,
         public readonly bool $recordExperimentAssignments = false,
         public readonly bool $allowInsecureHttp = false,
-        // Appended, and it stays last: anything added before an existing
-        // argument silently changes what a caller's positional argument means.
         public readonly bool $reportAttributeNames = false,
+        public readonly ?string $deviceKey = null,
+        // Stays last: an argument before it changes what a caller's positional argument means.
+        public readonly ?string $deviceSigningSecret = null,
     ) {
         if ($clientId === '' || $clientSecret === '') {
             throw new InvalidArgumentException('clientId and clientSecret are required. Both come from an SDK credential in the Ropia console.');
@@ -101,14 +102,16 @@ final class Options
         if ($updates === 'stream' && !Runtime::canHoldAStream()) {
             throw new InvalidArgumentException(Runtime::whyNoStream());
         }
-        foreach ([
+        foreach (
+            [
             'pollIntervalMs' => $pollIntervalMs,
             'requestTimeoutMs' => $requestTimeoutMs,
             'connectTimeoutMs' => $connectTimeoutMs,
             'idleTimeoutMs' => $idleTimeoutMs,
             'retryBaseMs' => $retryBaseMs,
             'retryMaxMs' => $retryMaxMs,
-        ] as $name => $milliseconds) {
+            ] as $name => $milliseconds
+        ) {
             if ($milliseconds < 1) {
                 throw new InvalidArgumentException("$name must be a whole number of milliseconds, and at least 1.");
             }
@@ -118,6 +121,18 @@ final class Options
         }
         if ($environment !== null && preg_match('/^[\x20-\x7e]+$/', $environment) !== 1) {
             throw new InvalidArgumentException('environment must be plain characters.');
+        }
+        if (($deviceKey === null) !== ($deviceSigningSecret === null)) {
+            throw new InvalidArgumentException(
+                'Give both deviceKey and deviceSigningSecret, or neither. '
+                . 'Both are on the device key in the Ropia console.',
+            );
+        }
+        if ($deviceKey === '' || $deviceSigningSecret === '') {
+            throw new InvalidArgumentException(
+                'deviceKey and deviceSigningSecret cannot be empty. '
+                . 'Both are on the device key in the Ropia console.',
+            );
         }
     }
 
@@ -172,7 +187,7 @@ final class Options
         if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
             throw new InvalidArgumentException('baseUrl must be a full address, such as https://api.ropia.co.');
         }
-        if (isset($parts['user'], $parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+        if (isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
             throw new InvalidArgumentException('baseUrl must not carry a user name, a password, a query or a fragment.');
         }
         if (!Address::allowed($address, $this->allowInsecureHttp)) {
@@ -181,5 +196,4 @@ final class Options
 
         return rtrim($address, '/');
     }
-
 }
