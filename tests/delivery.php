@@ -24,7 +24,6 @@ function delivery(Suite $suite): void
     aRefreshThatIsNotDueTouchesNothing($suite);
     aFailureLeavesTheRulesetAnswering($suite);
     aDamagedRulesetIsRefused($suite);
-
 }
 
 /** The newest version comes from where Ropia publishes it, with no credential sent there. */
