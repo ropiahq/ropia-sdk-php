@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Ropia;
 
+use DateTimeImmutable;
 use LogicException;
 use Ropia\Delivery\CurlHttp;
 use Ropia\Delivery\Http;
+use Ropia\Device\Answers;
+use Ropia\Device\SignedContext;
 
 /**
  * The Ropia client. Keeping the ruleset current happens in `connect()` and
@@ -16,6 +19,8 @@ use Ropia\Delivery\Http;
 final class Ropia
 {
     private readonly Connection $connection;
+    private readonly ?string $deviceKey;
+    private readonly ?string $deviceSigningSecret;
 
     /**
      * Checks the options and prepares the connection without opening it. A bad
@@ -28,6 +33,8 @@ final class Ropia
     public function __construct(Options $options, ?Http $http = null)
     {
         $this->connection = new Connection($options->settle(), $http ?? new CurlHttp());
+        $this->deviceKey = $options->deviceKey;
+        $this->deviceSigningSecret = $options->deviceSigningSecret;
     }
 
     /**
@@ -173,6 +180,66 @@ final class Ropia
     public function flush(): void
     {
         $this->connection->flush();
+    }
+
+    /**
+     * Everything an app on a user's device may see, decided here from the
+     * ruleset this process already holds. Makes no request to Ropia.
+     *
+     * Render it into the page and the device SDK is ready when the page first
+     * appears, with no request and no flash of the wrong thing. A key whose
+     * switch for apps on users' devices is off is left out, so it never
+     * reaches the HTML.
+     *
+     * @param array<string, mixed> $context Facts about the user, as for any
+     * other evaluation.
+     * @param bool $entitlements Whether the page may be told what this user is
+     * entitled to. Pass false where the page refreshes through a device key
+     * that does not use signed contexts, so what the page first showed does
+     * not vanish when Ropia answers with none.
+     * @return array<string, mixed> The same shape `POST /v1/device/resolve`
+     * answers with, ready for `json_encode`.
+     * @throws LogicException Before the first ruleset has arrived: call
+     * `connect()` first.
+     */
+    public function answersForDevice(array $context = [], bool $entitlements = true, ?DateTimeImmutable $now = null): array
+    {
+        $evaluator = $this->connection->evaluator();
+        if ($evaluator === null) {
+            throw new LogicException(
+                'Call connect() first. Ropia has no rules to use yet.',
+            );
+        }
+
+        return Answers::build($evaluator, (int) ($evaluator->document['version'] ?? 0), $context, $entitlements, $now);
+    }
+
+    /**
+     * A signed string your page can send to Ropia, so Ropia will trust these
+     * facts about the user. Needed for entitlements, and for any device key
+     * set to require signed contexts.
+     *
+     * @param array<string, mixed> $context Facts about the user. Your server's
+     * word, not the page's.
+     * @param int $expiresInSeconds How long it lasts. One hour by default, a
+     * day at most.
+     * @throws LogicException If this client was given no device key and
+     * signing secret.
+     * @throws \InvalidArgumentException If it is asked to last longer than a day.
+     */
+    public function signedContextForDevice(
+        array $context = [],
+        int $expiresInSeconds = SignedContext::DEFAULT_SECONDS,
+        ?DateTimeImmutable $now = null,
+    ): string {
+        if ($this->deviceKey === null || $this->deviceSigningSecret === null) {
+            throw new LogicException(
+                'This Ropia was given no device credentials, so it cannot sign a context. '
+                . 'Pass deviceKey and deviceSigningSecret from the console when you create it.',
+            );
+        }
+
+        return SignedContext::sign($this->deviceSigningSecret, $this->deviceKey, $context, $expiresInSeconds, $now);
     }
 
     /** The connection and the ruleset now answering evaluations. */
