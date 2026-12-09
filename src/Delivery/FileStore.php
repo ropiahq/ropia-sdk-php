@@ -7,15 +7,17 @@ namespace Ropia\Delivery;
 use RuntimeException;
 
 /**
- * Keeps the ruleset in a file, which every PHP deployment can do. One file
- * holds the ruleset and a second one carries the refresh claim.
+ * Keeps the ruleset in a file, which every PHP deployment can do.
+ *
+ * Three files beside each other: the ruleset, the claim that says which
+ * worker refreshes it, and the identity every worker here reports as. Only
+ * the first is this class's own work; the other two are next door.
  */
 final class FileStore implements Revised
 {
     private readonly string $path;
 
-    /** @var resource|null The open claim file, while this process holds it. */
-    private $claim = null;
+    private readonly RefreshClaim $claim;
 
     /**
      * @param string $directory Where to keep it. It is created if it is not
@@ -35,6 +37,7 @@ final class FileStore implements Revised
             throw new RuntimeException("Ropia cannot write to the directory it keeps the ruleset in: $directory");
         }
         $this->path = $directory . '/' . $name;
+        $this->claim = new RefreshClaim($this->path . '.refreshing');
     }
 
     public function read(): ?Snapshot
@@ -50,9 +53,8 @@ final class FileStore implements Revised
             return null;
         }
 
-        // When it was last confirmed is the file's own modified time, so a
-        // process holding a stream can say "still current" by touching it
-        // rather than by writing the whole document again.
+        // The file's own modified time, so a process holding a stream says
+        // "still current" by touching it rather than rewriting the document.
         return new Snapshot(
             $parts['document'],
             (float) @filemtime($this->path . '.ruleset'),
@@ -61,25 +63,15 @@ final class FileStore implements Revised
         );
     }
 
-    /**
-     * Writes to a file of its own and renames it over the last one, because a
-     * rename is atomic and a half-written ruleset must never be read.
-     *
-     * Reading what is there and renaming over it happen under one lock. A
-     * rename alone is atomic but not a decision: two processes write to this
-     * file, and one correcting its own copy of an older version would
-     * otherwise undo a newer ruleset another has already fetched, taking
-     * every worker reading the file backwards with it.
-     */
+    /** Installs a ruleset, unless what is there is already as new or newer. */
     public function write(Snapshot $snapshot): void
     {
         $this->under(function (?Snapshot $held) use ($snapshot): ?Snapshot {
             if (!$snapshot->supersedes($held)) {
                 return null;
             }
-            // Without a revision to check against, a store only ever moves
-            // its own environment forward: a delayed write from the
-            // environment a credential has left looks like a legitimate move.
+            // Without a revision to check, a store only moves its own
+            // environment forward: a write from the one left behind looks fine.
             if ($held !== null && $snapshot->environmentKey() !== $held->environmentKey()) {
                 return null;
             }
@@ -110,12 +102,13 @@ final class FileStore implements Revised
     }
 
     /**
-     * Reads what is held, offers it to a decision, and writes back what that
-     * decision returns, with nothing else touching the file in between.
+     * Reads what is held, offers it to a decision, and renames the result
+     * over the file, with nothing else touching it in between.
      *
      * A rename is atomic but it is not a decision. Two processes write here,
      * and one working from a ruleset the other has already moved past would
-     * otherwise take every reader backwards with it.
+     * otherwise take every reader backwards with it, so reading and writing
+     * happen under one lock.
      *
      * @param callable(?Snapshot): ?Snapshot $decide Null to leave it alone.
      */
@@ -146,10 +139,8 @@ final class FileStore implements Revised
                     return;
                 }
             }
-            // Nothing reached the file, so nothing was installed. Saying
-            // otherwise would have this process serving a ruleset no reader
-            // can see, and writing its next one against a revision that was
-            // never given out.
+            // Nothing reached the file, so nothing was installed: saying
+            // otherwise serves a ruleset no other reader can see.
             @unlink($incoming);
             $failed = true;
         } finally {
@@ -186,95 +177,23 @@ final class FileStore implements Revised
         @touch($this->path . '.ruleset');
     }
 
-    /**
-     * Takes the claim with a lock the operating system releases on its own, so
-     * a process killed mid-refresh does not leave every other one waiting for
-     * ever. The file itself carries the moment the next attempt may start,
-     * which is what makes a Ropia that is down cost one slow request rather
-     * than all of them.
-     */
     public function claimRefresh(int $quietSeconds): bool
     {
-        $file = @fopen($this->path . '.refreshing', 'c+');
-        if ($file === false) {
-            // Better to refresh twice than never.
-            return true;
-        }
-        if (!flock($file, LOCK_EX | LOCK_NB)) {
-            fclose($file);
-
-            return false;
-        }
-        if (microtime(true) < (float) stream_get_contents($file)) {
-            flock($file, LOCK_UN);
-            fclose($file);
-
-            return false;
-        }
-        $this->claim = $file;
-        $this->mark(microtime(true) + $quietSeconds);
-
-        return true;
+        return $this->claim->take($quietSeconds);
     }
 
     public function refreshSucceeded(): void
     {
-        $this->mark(0.0);
-        $this->release();
+        $this->claim->succeeded();
     }
 
-    /** The moment written when the claim was taken stands, so the next attempt waits. */
     public function refreshFailed(): void
     {
-        $this->release();
+        $this->claim->failed();
     }
 
-    /** Writes the moment the next attempt may start into the claim file. */
-    private function mark(float $until): void
-    {
-        if ($this->claim !== null) {
-            ftruncate($this->claim, 0);
-            rewind($this->claim);
-            fwrite($this->claim, (string) $until);
-            fflush($this->claim);
-        }
-    }
-
-    /**
-     * Reads the identity this pool settled on, writing the proposal only if no
-     * worker has settled one yet. The read and the write happen under a lock,
-     * so two workers starting together cannot settle on two.
-     */
     public function pool(string $proposedHostId): Pool
     {
-        $file = @fopen($this->path . '.pool', 'c+');
-        if ($file === false) {
-            return new Pool($proposedHostId, microtime(true));
-        }
-        try {
-            flock($file, LOCK_EX);
-            $settled = @unserialize((string) stream_get_contents($file), ['allowed_classes' => false]);
-            if (is_array($settled) && is_string($settled['hostId'] ?? null)) {
-                return new Pool($settled['hostId'], (float) $settled['startedAt']);
-            }
-            $pool = new Pool($proposedHostId, microtime(true));
-            rewind($file);
-            fwrite($file, (string) serialize(['hostId' => $pool->hostId, 'startedAt' => $pool->startedAt]));
-            fflush($file);
-
-            return $pool;
-        } finally {
-            flock($file, LOCK_UN);
-            fclose($file);
-        }
-    }
-
-    private function release(): void
-    {
-        if ($this->claim !== null) {
-            flock($this->claim, LOCK_UN);
-            fclose($this->claim);
-            $this->claim = null;
-        }
+        return Pool::settledIn($this->path . '.pool', $proposedHostId);
     }
 }
