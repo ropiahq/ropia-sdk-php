@@ -36,11 +36,8 @@ final class Exposures
         $id = $flagKey . "\n" . $runId . "\n" . $subjectId;
         $at = Window::at($now);
         if (isset($this->seen[$id])) {
-            // The first variant a subject was given is the one that counts,
-            // here and at Ropia, which refuses a second variant for a subject
-            // within a run. The time it was last seen must describe that
-            // variant, though: moving it on because a different one was
-            // observed dated the record by an event it does not stand for.
+            // The first variant given is the one that counts, and the times
+            // must describe it: a different one seen later must not date it.
             if (($this->seen[$id]['variantId'] ?? null) === $variantId) {
                 $this->seen[$id]['lastExposedAt'] = $at;
             }
@@ -75,10 +72,8 @@ final class Exposures
                 }
                 continue;
             }
-            // As in add(): the times on the kept record describe the variant
-            // it holds. Another worker that saw a different variant for this
-            // subject does not get to date this one, or the record would say
-            // a subject was last given a variant it was never given.
+            // As in add(): the times describe the variant kept, or the record
+            // would say a subject was last given one it never was.
             if (($exposure['variantId'] ?? null) !== ($this->seen[$id]['variantId'] ?? null)) {
                 continue;
             }
