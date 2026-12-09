@@ -47,9 +47,8 @@ final class MemoryStore implements Revised
 
     public function write(Snapshot $snapshot): void
     {
-        // Without a revision to check against, a store only ever moves its
-        // own environment forward: a delayed write from the environment a
-        // credential has left looks exactly like a legitimate move.
+        // Without a revision to check, a store only moves its own environment
+        // forward: a delayed write from the one left behind looks legitimate.
         if (!$snapshot->supersedes($this->held)) {
             return;
         }
@@ -69,10 +68,8 @@ final class MemoryStore implements Revised
     public function confirm(): void
     {
         if ($this->held !== null) {
-            // The same revision: confirming says this ruleset is still the
-            // newest, which changes nothing about it. Giving it a new
-            // identity here would make the next write look as though it had
-            // been worked out from a revision the store no longer has.
+            // The same revision: confirming changes nothing. A new identity
+            // would make the next write look worked out from a lost revision.
             $this->held = new Snapshot(
                 $this->held->document,
                 microtime(true),
