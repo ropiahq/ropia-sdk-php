@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Ropia\Telemetry;
 
-use RuntimeException;
-
 /**
  * Where a pool of workers puts what it counted.
  *
@@ -16,8 +14,7 @@ use RuntimeException;
  */
 final class PooledCounts
 {
-    private readonly string $path;
-
+    private readonly CountsFile $file;
 
     /**
      * @param string $directory Where the ruleset is kept, so counts sit beside
@@ -27,15 +24,7 @@ final class PooledCounts
      */
     public function __construct(string $directory, string $name)
     {
-        if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
-            throw new RuntimeException("Ropia cannot create the directory it keeps its counts in: $directory");
-        }
-        // A file of its own, because the shape changed. An SDK from before
-        // this one writes `<name>.counts` and cannot read this; it keeps
-        // flushing its own file while it runs, and this SDK never touches it.
-        // Two files mean neither generation can destroy or double-count the
-        // other's work.
-        $this->path = $directory . '/' . $name . '.counts2';
+        $this->file = new CountsFile($directory, $name);
     }
 
     /**
@@ -50,36 +39,13 @@ final class PooledCounts
         if ($counts->isEmpty()) {
             return;
         }
-        $this->underLock(static function (array $pools) use ($counts): array {
+        $this->file->change(static function (array $pools) use ($counts): array {
             $key = self::keyFor($counts->version);
             $pools[$key] ??= new Counts($counts->since, version: $counts->version);
             $pools[$key]->absorb($counts);
 
             return $pools;
         }, $counts->since);
-    }
-
-    /**
-     * Holds a report that was built and sent but whose outcome is not known,
-     * so the next attempt carries the same batch rather than a new one.
-     *
-     * Ropia tells one report from another by its id, and counts an id once.
-     * Rebuilding the counts into a fresh batch after a send whose answer was
-     * lost offers Ropia a second identity for the same evaluations, which it
-     * has no way to recognise and will accept.
-     *
-     * @param array<string, mixed> $batch
-     * @param float $notBefore When it may be tried again, as milliseconds
-     * since the epoch. It lives here rather than in one process so every
-     * worker sharing this pool waits out the same delay.
-     */
-    public function keepOutstanding(array $batch, float $notBefore): void
-    {
-        $this->underLock(static function (array $pools) use ($batch, $notBefore, &$outstanding): array {
-            $outstanding[(string) ($batch['batchId'] ?? '')] = ['batch' => $batch, 'notBefore' => $notBefore];
-
-            return $pools;
-        }, microtime(true) * 1000, $outstanding);
     }
 
     /**
@@ -95,7 +61,7 @@ final class PooledCounts
     public function outstandingDue(float $now): array
     {
         $due = [];
-        $this->underLock(static function (array $pools) use (&$due, &$outstanding, $now): array {
+        $this->file->change(static function (array $pools) use (&$due, &$outstanding, $now): array {
             foreach ($outstanding as $waiting) {
                 if ((float) ($waiting['notBefore'] ?? 0.0) <= $now) {
                     $due[] = $waiting['batch'];
@@ -123,7 +89,7 @@ final class PooledCounts
      */
     public function readyForSending(float $now, callable $build): void
     {
-        $this->underLock(static function (array $pools) use ($build, $now, &$outstanding): array {
+        $this->file->change(static function (array $pools) use ($build, $now, &$outstanding): array {
             foreach ($pools as $counts) {
                 if ($counts->isEmpty()) {
                     continue;
@@ -134,23 +100,12 @@ final class PooledCounts
 
             return [];
         }, $now, $outstanding);
-
-        // The file an older worker pools into is its own, with its own
-        // lock, so it cannot join the change above. It is written down
-        // before it is cleared, and the report it makes is named after the
-        // bytes it was made from: a worker stopped in between leaves the
-        // source intact, and the next attempt builds the same report rather
-        // than a second one counting the same evaluations.
     }
-
-
-
-
 
     /** Forgets a report Ropia has finally answered, accepted or refused. */
     public function dropOutstanding(string $batchId): void
     {
-        $this->underLock(static function (array $pools) use ($batchId, &$outstanding): array {
+        $this->file->change(static function (array $pools) use ($batchId, &$outstanding): array {
             unset($outstanding[$batchId]);
 
             return $pools;
@@ -166,7 +121,7 @@ final class PooledCounts
      */
     public function sendingHeldUntil(): float
     {
-        $held = $this->read();
+        $held = $this->file->read();
 
         return (float) ($held['holdUntil'] ?? 0.0);
     }
@@ -174,7 +129,7 @@ final class PooledCounts
     /** Records that Ropia asked this runtime to wait before sending again. */
     public function holdSendingUntil(float $at): void
     {
-        $this->underLock(static function (array $pools) use ($at, &$hold): array {
+        $this->file->change(static function (array $pools) use ($at, &$hold): array {
             $hold = max($hold, $at);
 
             return $pools;
@@ -199,7 +154,7 @@ final class PooledCounts
     public function take(float $now): array
     {
         $taken = [];
-        $this->underLock(static function (array $pools) use (&$taken): array {
+        $this->file->change(static function (array $pools) use (&$taken): array {
             foreach ($pools as $counts) {
                 if (!$counts->isEmpty()) {
                     $taken[] = $counts;
@@ -212,137 +167,17 @@ final class PooledCounts
         return $taken;
     }
 
-
     /** When the pool began counting, or null when nothing is there yet. */
     public function since(): ?float
     {
-        $held = $this->read();
+        $held = $this->file->read();
         $since = $held === null ? null : (float) ($held['since'] ?? 0.0);
 
         if (($held['outstanding'] ?? []) !== []) {
             // Something built and not yet acknowledged is already overdue.
-            $since = 0.0;
+            return 0.0;
         }
 
-        // An older worker's file counts too. Without this, a pool holding
-        // only what a previous SDK version pooled looks empty to every due
-        // check, and that backlog is never discovered: it would reach Ropia
-        // only when something else happened to make a report fall due.
         return $since;
-    }
-
-
-    /**
-     * Reads the counts, hands them to a change, and writes back what it
-     * returns, with nothing else touching the file in between.
-     *
-     * @param callable(array<string, Counts>): array<string, Counts> $change
-     * @param float $since Where a pool that holds nothing yet starts counting.
-     */
-    private function underLock(
-        callable $change,
-        float $since,
-        ?array &$outstanding = null,
-        ?float &$hold = null,
-        ?bool &$landed = null,
-    ): void {
-        $landed = false;
-        // The lock is a file of its own, because the one holding the counts
-        // is replaced rather than written through. Emptying a file and
-        // filling it again are two steps, and a worker stopped between them —
-        // which under PHP-FPM is an ordinary way to end — leaves nothing
-        // where everything was. A rename puts the new contents there in one
-        // step, so a reader sees either the old or the new.
-        $lock = @fopen($this->path . '.lock', 'c');
-        if ($lock === false) {
-            return;
-        }
-        try {
-            flock($lock, LOCK_EX);
-            @chmod($this->path . '.lock', 0600);
-            clearstatcache(true, $this->path);
-            $held = @unserialize((string) @file_get_contents($this->path), ['allowed_classes' => false]);
-            $parts = is_array($held) ? $held : [];
-            $outstanding = is_array($parts['outstanding'] ?? null) ? $parts['outstanding'] : [];
-            $hold = (float) ($parts['holdUntil'] ?? 0.0);
-            $written = (string) serialize(self::flatten($change(self::spread($parts)), $since, $outstanding, $hold));
-            $incoming = $this->path . '.' . getmypid();
-            if (@file_put_contents($incoming, $written, LOCK_EX) === strlen($written)) {
-                @chmod($incoming, 0600);
-                if (@rename($incoming, $this->path)) {
-                    $landed = true;
-
-                    return;
-                }
-            }
-            @unlink($incoming);
-        } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
-        }
-    }
-
-    /**
-     * Reads the pool's counts back, one set per ruleset version.
-     *
-     * @param array<string, mixed> $parts What was written to the file.
-     * @return array<string, Counts>
-     */
-    private static function spread(array $parts): array
-    {
-        $versions = $parts['versions'] ?? null;
-        if (!is_array($versions)) {
-            return [];
-        }
-        $pools = [];
-        foreach ($versions as $key => $held) {
-            if (is_array($held)) {
-                $pools[(string) $key] = Counts::from($held);
-            }
-        }
-
-        return $pools;
-    }
-
-    /**
-     * Writes the pool's counts out, with the earliest moment any of them
-     * started counting, which is what says a report is due.
-     *
-     * @param array<string, Counts> $pools
-     * @param float $otherwise Where a pool holding nothing starts counting.
-     * @return array<string, mixed>
-     */
-    private static function flatten(
-        array $pools,
-        float $otherwise,
-        array $outstanding = [],
-        float $holdUntil = 0.0,
-        ?array $legacyTaken = null,
-    ): array {
-        $versions = [];
-        $since = null;
-        foreach ($pools as $key => $counts) {
-            $versions[$key] = $counts->held();
-            $since = $since === null ? $counts->since : min($since, $counts->since);
-        }
-
-        return [
-            'since' => $since ?? $otherwise,
-            'versions' => $versions,
-            'outstanding' => $outstanding,
-            'holdUntil' => $holdUntil,
-        ];
-    }
-
-    /** @return array<string, mixed>|null */
-    private function read(): ?array
-    {
-        $held = @file_get_contents($this->path);
-        if ($held === false || $held === '') {
-            return null;
-        }
-        $parts = @unserialize($held, ['allowed_classes' => false]);
-
-        return is_array($parts) ? $parts : null;
     }
 }
