@@ -57,5 +57,4 @@ final class Snapshot
             || $this->environmentKey() !== $held->environmentKey()
             || $this->version() >= $held->version();
     }
-
 }
