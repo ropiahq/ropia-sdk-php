@@ -35,8 +35,10 @@ final class Patch
         }
         $base = $patch['base'] ?? null;
         $version = $patch['version'] ?? null;
-        if (!is_int($base) || $base < 1 || $version !== $base + 1
-            || !is_string($patch['checksum'] ?? null) || !is_string($patch['publishedAt'] ?? null)) {
+        if (
+            !is_int($base) || $base < 1 || $version !== $base + 1
+            || !is_string($patch['checksum'] ?? null) || !is_string($patch['publishedAt'] ?? null)
+        ) {
             throw new RulesetError('The ruleset patch is incomplete.');
         }
         foreach (self::COLLECTIONS as $collection => $key) {
@@ -49,7 +51,7 @@ final class Patch
             throw new RulesetError('The ruleset patch is incomplete.');
         }
 
-        return $patch;
+        return ConfigValues::inPatch($patch, $text);
     }
 
     /**
@@ -68,16 +70,12 @@ final class Patch
      */
     public static function applyTo(array $document, array $patch): array
     {
-        // Presence, not type: a server that omitted the field sends nothing
-        // and is taken at its word, while one that sent an explicit null has
-        // said something this SDK cannot check.
+        // Presence, not type: an omitted field is taken at its word, while an
+        // explicit null has said something this SDK cannot check.
         $named = array_key_exists('baseChecksum', $patch);
         $base = $patch['baseChecksum'] ?? null;
-        // A server too old to say which document it patched sends nothing
-        // here, and is taken at its word. One that says something has to say
-        // it properly: a number or an object there is a patch this SDK cannot
-        // check, and letting it through would be the same as not having the
-        // field at all.
+        // A server too old to say which document it patched sends nothing, and
+        // is taken at its word. A number or object there cannot be checked.
         if ($named && !is_string($base)) {
             throw new RulesetError(
                 'The ruleset patch to version ' . var_export($patch['version'] ?? null, true)
