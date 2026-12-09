@@ -4,3 +4,13 @@ composer.lock
 # Review reports and their reproduction bundles. Evidence for a release,
 # not part of one, and not something a consumer should download.
 /reviews/
+
+# A local phpcs override. phpcs.xml.dist is the one everybody runs.
+/phpcs.xml
+
+# macOS
+.DS_Store
+
+# End-to-end runs. They drive a local ropia-be checkout and sign in to the
+# console, so they work on this machine and nowhere else.
+/e2e/
