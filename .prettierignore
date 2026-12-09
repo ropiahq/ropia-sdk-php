@@ -1,0 +1,6 @@
+# Prettier does not read PHP without a plugin, but it would claim this
+# repository's Markdown and JSON — and `conformance/v1` must stay byte-identical
+# to the backend's fixtures and the other SDKs'. Reformatting those files
+# breaks that quietly, without failing a test. Nothing here is Prettier's to
+# touch.
+*
