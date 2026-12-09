@@ -38,7 +38,19 @@
         }
     },
     "scripts": {
-        "test": "php tests/run.php"
+        "test": "php tests/run.php",
+        "cs": "phpcs",
+        "cs:fix": "phpcbf",
+        "check": [
+            "@cs",
+            "@test"
+        ]
+    },
+    "scripts-descriptions": {
+        "test": "Runs the suite, the conformance fixtures included.",
+        "cs": "Reports where the source leaves PSR-12. Changes nothing.",
+        "cs:fix": "Rewrites what `cs` reports and can fix. Read the diff.",
+        "check": "Both gates, style first."
     },
     "config": {
         "sort-packages": true
@@ -53,8 +65,14 @@
             "/tests",
             "/conformance",
             "/WORKFLOW.md",
+            "/phpcs.xml.dist",
+            "/.editorconfig",
+            "/.prettierignore",
             "/.gitignore",
             "/.gitattributes"
         ]
+    },
+    "require-dev": {
+        "squizlabs/php_codesniffer": "^4.0"
     }
 }
