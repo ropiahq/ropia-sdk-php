@@ -33,13 +33,21 @@ than one job. Treat it as a defect to be fixed, not a limit to squeeze under.
 **Names say exactly what is inside.** A reader should know what a file, class
 or method contains before opening it. Precision beats brevity.
 
-A file that genuinely needs more is listed here rather than carrying a note
-about it. This repository is public, and a reader opening a file should meet
-the code, not our housekeeping.
+Record exceptions here. Keep the reason out of the file itself.
 
-- No file in this repository is an exception. Keep it that way: every time one
-  has grown past 200 lines so far, there was a second job in it worth its own
-  name.
+**Deliberate exceptions**
+
+- `src/Ropia.php` keeps the public calls and their help together so readers
+  can find the whole API in one place. Keep the work behind those calls elsewhere.
+- The JSON files in `conformance/v1/` must match the backend byte for byte.
+  Splitting a shared file here alone would break that check.
+- `README.md` runs a little long. The reference material is in `docs/`, and
+  what is left is what somebody integrating reads once, in order. Splitting
+  that in two would hide half of it.
+
+**Still to split**
+
+Nothing. Every file is within the limit or listed above.
 
 ## 2. Documentation
 
@@ -84,6 +92,12 @@ Keep a comment for what is invisible at the line it sits above:
 - a way the code loses or corrupts data if changed;
 - a timing or ordering constraint imposed from outside;
 - a deliberate tradeoff, with the condition that would reverse it.
+
+**No comment over two lines.** Not a style preference: a fact that needs more
+than two is either several facts, where one of them is the one that matters,
+or it belongs in the PHPDoc block of the thing it describes. A comment sitting
+on a single property or argument is one line or none. PHPDoc blocks are not
+comments for this purpose; `//` runs inside a method body are.
 
 Earns its place, because the rule it states is not in the code and getting it
 wrong costs a customer their plan allowance:
@@ -132,13 +146,27 @@ with the application's own.
 - Readonly properties and enums where they fit. Nothing is `public` that an
   application has no business touching.
 
+PHP_CodeSniffer checks PSR-12. `composer cs` reports problems without editing
+files. Read the changes from `composer cs:fix` before keeping them.
+The directory scan skips the extensionless script. Until it includes that file,
+run `vendor/bin/phpcs bin/ropia-sync` separately.
+
+`phpcs.xml.dist` allows 160 characters per line for long types and messages.
+Tests have no width limit so an example can fit on one line. Section 1 still
+applies to test files. Scripts in `bin/`, `e2e/` and `tests/run.php` may run
+code when loaded because they start the program.
+
+Prettier could change the shared JSON without changing any test result.
+`.prettierignore` holds the whole repository for that reason, and
+`.editorconfig` records the settings the source already follows: four spaces
+in PHP, two in JSON, LF, a final newline.
+
 ## 6. Verification
 
-Run it. Reading the code is not evidence.
+Run the checks for what could break.
 
-Match the check to what could actually break:
-
-- any source change: `php tests/run.php`, which runs the conformance suite;
+- any source change: `composer check`, which is `composer cs` then the suite;
+- style alone, or a file you only moved through: `composer cs`;
 - behaviour that crosses the wire: `php e2e/run.php` against a Ropia on this
   machine;
 - a change to how workers share the ruleset: `php e2e/shared.php` with
@@ -152,16 +180,15 @@ unrun gate left unmentioned is not.
 
 ## Definition of done
 
-A file earns its commit when:
+A file earns its commit when all of these hold.
 
-- it does one job, named accurately, within the line limit;
+- it does one job, named accurately, within the line limit or listed as an exception above;
 - every method that needs a PHPDoc block has one, and each says something the
   signature cannot;
 - every comment left in it would be missed if deleted;
 - nothing in it can raise, hang or wait without a bound in an application that
   did not ask it a question;
 - it adds no dependency;
+- `composer cs` is silent on it, or the ruleset says why it is not;
 - the checks that could fail for it have been run, and the ones that were not
   run are named.
-
-Parsing is necessary, not sufficient.
