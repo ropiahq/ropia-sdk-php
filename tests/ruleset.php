@@ -163,7 +163,8 @@ function aSparseDocumentIsRead(Suite $suite): void
     $suite->same(
         Reason::NO_MATCH,
         $sparse->flag('harbour-map', ['plan' => 'PRO-ANNUAL'], false)->reason,
-        'and still compares case for case');
+        'and still compares case for case'
+    );
     $suite->same(
         Reason::NOT_FOUND,
         $sparse->flag('ghost', [], false)->reason,
