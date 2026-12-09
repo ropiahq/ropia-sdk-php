@@ -10,14 +10,15 @@ use Ropia\Settings;
 /**
  * One round of keeping the ruleset current without holding a connection.
  *
- * It asks Ropia once where rulesets are published and then asks there, coming
- * back to Ropia only when that stops answering or when nothing is published.
+ * Every round asks Ropia where rulesets are published and then asks there,
+ * coming back to Ropia itself when that stops answering or when nothing is
+ * published. Asking again each round is the point: a process that kept the
+ * answer would go on reading what the environment it has since left publishes.
  * This is the path that works in every PHP deployment, because it needs
  * nothing of the process but the moment it is already running in.
  */
 final class Poll
 {
-
     public function __construct(
         private readonly Settings $settings,
         private readonly Http $http,
@@ -26,41 +27,33 @@ final class Poll
     }
 
     /**
-     * Fetches whatever is newer than the ruleset held.
+     * Fetches the ruleset this credential reads now.
      *
-     * @param Snapshot|null $held What this process holds, or null when it
-     * holds nothing yet.
-     * @return Snapshot The newest ruleset, or the one held with the time
-     * Ropia last confirmed it updated.
+     * Takes nothing. What this process holds is deliberately not part of the
+     * question: a version belongs to an environment, so no validator and no
+     * version number can stand in for reading the document.
+     *
+     * @return Snapshot The ruleset as it is now.
      * @throws RopiaError If nothing could be reached. The caller keeps
      * answering from the ruleset it already holds.
      */
-    public function refresh(?Snapshot $held): Snapshot
+    public function refresh(): Snapshot
     {
-        // Discovered now, not taken from the store. A pointer kept beside a
-        // ruleset names where the environment that wrote it publishes, and a
-        // credential that has since moved reads somewhere else entirely.
-        // Discovery is authenticated, so what it answers is this credential's
-        // environment.
-        $pointerUrl = null;
-        {
-            try {
-                $pointerUrl = $this->whereRulesetsArePublished();
-            } catch (RopiaError $failure) {
-                if ($failure->fatal) {
-                    throw $failure;
-                }
-                // Where rulesets are published is a convenience. Ropia itself
-                // always has the document, and a process with nothing held —
-                // a fresh one, or one whose credential has just moved to
-                // another environment — must still be able to get started
-                // when discovery is the thing that is down.
-                $pointerUrl = null;
+        // Discovered now, not taken from the store: a kept pointer names where
+        // the environment that wrote it publishes, which may no longer be ours.
+        try {
+            $pointerUrl = $this->whereRulesetsArePublished();
+        } catch (RopiaError $failure) {
+            if ($failure->fatal) {
+                throw $failure;
             }
+            // Publishing is a convenience; Ropia always has the document. A
+            // process holding nothing must start even when discovery is down.
+            $pointerUrl = null;
         }
         if ($pointerUrl !== null) {
             try {
-                return $this->fromPublished($pointerUrl, $held);
+                return $this->fromPublished($pointerUrl);
             } catch (RopiaError $failure) {
                 if ($failure->fatal) {
                     throw $failure;
@@ -71,16 +64,9 @@ final class Poll
             }
         }
 
-        return $this->fromRopia($held, $pointerUrl);
+        return $this->fromRopia($pointerUrl);
     }
 
-    /**
-     * Asks Ropia where published rulesets are listed.
-     *
-     * @return string|null Null when Ropia publishes none, in which case the
-     * document comes from Ropia itself.
-     * @throws RopiaError If Ropia refused the request.
-     */
     /**
      * Where the document for the newest version is published, for a process
      * proving what it holds.
@@ -134,14 +120,11 @@ final class Poll
      *
      * @throws RopiaError If the published path could not be read.
      */
-    private function fromPublished(string $pointerUrl, ?Snapshot $held): Snapshot
+    private function fromPublished(string $pointerUrl): Snapshot
     {
         $pointer = $this->published->pointer($pointerUrl);
-        // No comparison. A pointer carries a version, and a version belongs to
-        // an environment: "the same number as what I hold" is answered the
-        // same way by the environment this credential has just left. The
-        // document says which environment it is for, so the document is what
-        // is read.
+        // No comparison: a version belongs to an environment, and the one a
+        // credential has left answers to the same number. The document says.
         return new Snapshot($this->published->document($pointer['url']), microtime(true), $pointerUrl);
     }
 
@@ -155,15 +138,10 @@ final class Poll
      *
      * @throws RopiaError If Ropia refused, or sent a ruleset that could not be read.
      */
-    private function fromRopia(?Snapshot $held, ?string $pointerUrl): Snapshot
+    private function fromRopia(?string $pointerUrl): Snapshot
     {
-        // No validator, ever. An ETag here is the ruleset's version, and the
-        // answer to it is "not changed" — neither says which environment. A
-        // credential that has moved to another environment sitting at the
-        // same version answers 304 to the number this process is holding, and
-        // the rules it has just been told are current belong to the
-        // environment it has left. Nothing short of the document establishes
-        // which environment this credential reads.
+        // No validator, ever. An ETag is a version and a 304 says "not
+        // changed": neither says which environment, and only the document does.
         $headers = $this->settings->headers + ['Accept' => 'application/json'];
         $reply = $this->http->get($this->settings->rulesetUrl, $headers, $this->settings->requestTimeoutMs);
         if ($reply->status !== 200) {
