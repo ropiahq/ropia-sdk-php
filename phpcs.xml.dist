@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<ruleset name="Ropia">
+    <description>PSR-12, with the three places this SDK knowingly differs.</description>
+
+    <file>src</file>
+    <file>bin</file>
+    <!-- Named on its own: a directory scan only finds files ending in .php. -->
+    <file>bin/ropia-sync</file>
+    <file>tests</file>
+    <file>e2e</file>
+
+    <arg name="colors"/>
+    <arg name="basepath" value="."/>
+    <arg value="sp"/>
+
+    <rule ref="PSR12"/>
+
+    <!-- A backstop against a runaway line, not a style target. -->
+    <rule ref="Generic.Files.LineLength">
+        <properties>
+            <property name="lineLimit" value="160"/>
+            <property name="absoluteLineLimit" value="0"/>
+        </properties>
+    </rule>
+
+    <!--
+        Line length only. An assertion carrying a whole document on one line
+        reads better than the same document wrapped to a column. Test files
+        are not exempt from the file length rule.
+    -->
+    <rule ref="Generic.Files.LineLength">
+        <exclude-pattern>tests/*</exclude-pattern>
+    </rule>
+
+    <!-- These are scripts, and running is what they are for. -->
+    <rule ref="PSR1.Files.SideEffects">
+        <exclude-pattern>bin/*</exclude-pattern>
+        <exclude-pattern>e2e/*</exclude-pattern>
+        <exclude-pattern>tests/run.php</exclude-pattern>
+    </rule>
+</ruleset>
