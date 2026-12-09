@@ -50,7 +50,7 @@ final class Document
             );
         }
 
-        return $document;
+        return ConfigValues::inDocument($document, $text);
     }
 
     /**
@@ -164,9 +164,11 @@ final class Document
     private static function contentOf(string $text): ?string
     {
         $afterChecksum = strlen(self::CHECKSUM_HEAD) + self::CHECKSUM_LENGTH + 2;
-        if (!str_starts_with($text, self::CHECKSUM_HEAD)
+        if (
+            !str_starts_with($text, self::CHECKSUM_HEAD)
             || ($text[$afterChecksum - 2] ?? '') !== '"'
-            || ($text[$afterChecksum - 1] ?? '') !== ',') {
+            || ($text[$afterChecksum - 1] ?? '') !== ','
+        ) {
             return null;
         }
         $version = strrpos($text, self::VERSION_KEY);
