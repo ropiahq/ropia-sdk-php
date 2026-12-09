@@ -37,12 +37,12 @@ final class FlagDecision
         if ($flag === null) {
             return new FlagResult($fallback, Reason::NOT_FOUND);
         }
-        $held = $facts->flagHeld($key);
+        $held = $facts->working->flagHeld($key);
         if ($held !== null) {
             return $held;
         }
 
-        return $facts->rememberingFlag($key, function () use ($flag, $facts, $visiting): FlagResult {
+        return $facts->working->rememberingFlag($key, function () use ($flag, $facts, $visiting): FlagResult {
             try {
                 return $this->resolve($flag, $facts, $visiting);
             } catch (UnknownValue) {
@@ -106,7 +106,7 @@ final class FlagDecision
         $visiting[$flag['flagKey']] = true;
         foreach ($prerequisites as $prerequisite) {
             if (isset($visiting[$prerequisite])) {
-                $facts->truncate();
+                $facts->working->truncate();
 
                 return true;
             }
