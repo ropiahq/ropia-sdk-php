@@ -39,16 +39,14 @@ final class Feed
             return $held;
         }
         try {
-            $fresh = $this->poll->refresh($held);
-            // Against the revision this process read, where the store keeps
-            // them, so a write worked out from a ruleset another process has
-            // already moved past is refused rather than taken.
+            $fresh = $this->poll->refresh();
+            // Against the revision this process read, so a write worked out
+            // from a ruleset another process has moved past is refused.
             if ($store instanceof Revised) {
                 $stored = $store->replace($fresh, $held?->revision);
                 if ($stored === null) {
                     // Something else wrote first. This connection answers
-                    // from what actually won rather than from a ruleset it
-                    // alone believes, which could be older.
+                    // from what won, not from one it alone believes.
                     $fresh = $store->read() ?? $fresh;
                 }
             } else {
