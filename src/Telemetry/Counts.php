@@ -16,10 +16,6 @@ use Ropia\FlagResult;
  */
 final class Counts
 {
-    /** Upper bounds of the latency buckets, in microseconds. The fifteenth has none. */
-    public const BOUNDS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
-
-    private const MAX_OUTCOMES = 10_000;
     /**
      * Evaluations whose context is looked at for attribute names in one
      * window.
@@ -31,8 +27,7 @@ final class Counts
      */
     private const MAX_CONTEXTS = 1_000;
 
-    /** @var array<string, array<string, mixed>> */
-    private array $outcomes = [];
+    private Outcomes $outcomes;
 
     private Exposures $exposures;
 
@@ -54,6 +49,7 @@ final class Counts
         private readonly bool $names = false,
         public readonly ?int $version = null,
     ) {
+        $this->outcomes = new Outcomes();
         $this->attributes = new Attributes();
         $this->exposures = new Exposures();
     }
@@ -61,12 +57,12 @@ final class Counts
     /** True once as many distinct outcomes are held as one report may carry. */
     public function full(): bool
     {
-        return count($this->outcomes) >= self::MAX_OUTCOMES;
+        return $this->outcomes->full();
     }
 
     public function isEmpty(): bool
     {
-        return $this->outcomes === [];
+        return $this->outcomes->isEmpty();
     }
 
     /**
@@ -78,33 +74,12 @@ final class Counts
      */
     public function record(string $flagKey, FlagResult $result, float $micros, array $context): void
     {
-        $id = $flagKey . "\n" . $result->reason->value . "\n" . ($result->ruleId ?? '')
-            . "\n" . ($result->variantId ?? '') . "\n" . ($result->value ? '1' : '0');
-        if (!isset($this->outcomes[$id])) {
-            if ($this->full()) {
-                return;
-            }
-            $this->outcomes[$id] = [
-                'count' => 0,
-                'flagKey' => $flagKey,
-                'latencyMicros' => array_fill(0, count(self::BOUNDS) + 1, 0),
-                'reason' => $result->reason->value,
-                'ruleId' => $result->ruleId,
-                'value' => $result->value,
-                'variantId' => $result->variantId,
-            ];
-        }
-        $this->outcomes[$id]['count']++;
-        $this->outcomes[$id]['latencyMicros'][self::bucketFor($micros)]++;
-        // Only while names are being gathered. This is the denominator the
-        // console divides an attribute's sightings by, so counting contexts
-        // nothing looked at would report an attribute as carried by half the
-        // traffic when every context that was sampled carried it.
+        $this->outcomes->add($flagKey, $result, $micros);
+        // Only while names are being gathered: this is the denominator the
+        // console divides sightings by, and unlooked-at contexts understate it.
         if ($this->names && $this->contexts < self::MAX_CONTEXTS) {
             $this->contexts++;
-            if ($this->names) {
-                $this->attributes->look($context);
-            }
+            $this->attributes->look($context);
         }
     }
 
@@ -125,19 +100,7 @@ final class Counts
      */
     public function absorb(self $other): void
     {
-        foreach ($other->outcomes as $id => $outcome) {
-            if (!isset($this->outcomes[$id])) {
-                if ($this->full()) {
-                    continue;
-                }
-                $this->outcomes[$id] = $outcome;
-                continue;
-            }
-            $this->outcomes[$id]['count'] += $outcome['count'];
-            foreach ($outcome['latencyMicros'] as $bucket => $count) {
-                $this->outcomes[$id]['latencyMicros'][$bucket] += $count;
-            }
-        }
+        $this->outcomes->absorb($other->outcomes);
         $this->exposures->absorb($other->exposures);
         $this->attributes->absorb($other->attributes);
         $this->contexts = min($this->contexts + $other->contexts, self::MAX_CONTEXTS);
@@ -151,7 +114,7 @@ final class Counts
     public function reported(): array
     {
         return [
-            'evaluations' => array_values($this->outcomes),
+            'evaluations' => $this->outcomes->reported(),
             'attributes' => $this->attributes->reported($this->contexts),
             'exposures' => $this->exposures->reported(),
             'contextCount' => $this->contexts,
@@ -169,7 +132,7 @@ final class Counts
         return [
             'since' => $this->since,
             'version' => $this->version,
-            'outcomes' => $this->outcomes,
+            'outcomes' => $this->outcomes->held(),
             'exposures' => $this->exposures->held(),
             'attributes' => $this->attributes->held(),
             'contexts' => $this->contexts,
@@ -186,23 +149,11 @@ final class Counts
     {
         $version = $held['version'] ?? null;
         $counts = new self((float) ($held['since'] ?? 0.0), version: is_int($version) ? $version : null);
-        $counts->outcomes = is_array($held['outcomes'] ?? null) ? $held['outcomes'] : [];
+        $counts->outcomes = new Outcomes(is_array($held['outcomes'] ?? null) ? $held['outcomes'] : []);
         $counts->exposures = new Exposures(is_array($held['exposures'] ?? null) ? $held['exposures'] : []);
         $counts->attributes = new Attributes(is_array($held['attributes'] ?? null) ? $held['attributes'] : []);
         $counts->contexts = (int) ($held['contexts'] ?? 0);
 
         return $counts;
-    }
-
-    /** Which latency bucket a measurement falls in. */
-    private static function bucketFor(float $micros): int
-    {
-        foreach (self::BOUNDS as $bucket => $bound) {
-            if ($micros <= $bound) {
-                return $bucket;
-            }
-        }
-
-        return count(self::BOUNDS);
     }
 }
