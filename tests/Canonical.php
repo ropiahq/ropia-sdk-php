@@ -69,7 +69,7 @@ final class Canonical
     public static function flag(string $key, array $parts = []): array
     {
         return $parts + [
-            'clientSideEvaluation' => false,
+            'availableOnDevices' => false,
             'defaultFallback' => 'off',
             'enabled' => true,
             'evaluationLogging' => false,
