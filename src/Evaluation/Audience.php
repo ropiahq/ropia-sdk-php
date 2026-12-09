@@ -91,16 +91,16 @@ final class Audience
             return false;
         }
         if ($depth > self::MAX_SEGMENT_DEPTH) {
-            $facts->truncate();
+            $facts->working->truncate();
 
             return false;
         }
-        $held = $facts->segmentHeld($segmentId, $depth, self::MAX_SEGMENT_DEPTH);
+        $held = $facts->working->segmentHeld($segmentId, $depth, self::MAX_SEGMENT_DEPTH);
         if ($held !== null) {
             return $held;
         }
 
-        return $facts->rememberingSegment($segmentId, $depth, fn (): bool => $this->segmentBody($segment, $depth, $facts));
+        return $facts->working->rememberingSegment($segmentId, $depth, fn (): bool => $this->segmentBody($segment, $depth, $facts));
     }
 
     /**
