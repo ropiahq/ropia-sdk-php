@@ -115,10 +115,8 @@ final class Listener
             }
             $again = $this->stream->pump($seconds);
             $this->lastError = null;
-            // Sustained, and carrying. A connection Ropia accepted and then
-            // said nothing down is not a working stream however long it stays
-            // open: without the second half of this, thirty seconds of silence
-            // clears the backoff before the idle timeout has even noticed.
+            // Sustained, and carrying: a connection that was accepted and
+            // then said nothing is not a working stream, however long it lasts.
             if ($this->stream->hasCarried() && microtime(true) - $this->openedAt >= self::HEALTHY_AFTER_SECONDS) {
                 $this->failures = 0;
             }
@@ -152,13 +150,10 @@ final class Listener
         $ceiling = min($this->settings->retryMaxMs, $this->settings->retryBaseMs * 2 ** min($this->failures, 20));
         $this->failures++;
         // A delay Ropia asked for is a floor with a spread after it, not an
-        // instruction to return at the same instant as everybody else, and
-        // never a shortening of the wait it would otherwise have taken.
+        // instruction to return at the same instant as everybody else.
         $local = random_int(0, (int) $ceiling);
-        // A floor, under the wait this process would have taken anyway. Using
-        // the server's number instead of the larger of the two would let a
-        // short Retry-After shorten a backoff that has been growing for a
-        // reason, which is the opposite of what a floor is for.
+        // The larger of the two, so a short Retry-After cannot shorten a
+        // backoff that has been growing for a reason.
         $wait = $failure->retryAfterMs === null
             ? $local
             : max($failure->retryAfterMs + random_int(0, $this->settings->retryBaseMs), $local);
