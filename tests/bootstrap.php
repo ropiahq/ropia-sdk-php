@@ -1,11 +1,12 @@
 <?php
 
-declare(strict_types=1);
-
 /**
  * Loads the SDK without Composer, so the suite runs on a fresh checkout. An
  * installed autoloader is used when there is one.
  */
+
+declare(strict_types=1);
+
 $installed = dirname(__DIR__) . '/vendor/autoload.php';
 if (is_file($installed)) {
     require $installed;
