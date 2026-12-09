@@ -63,7 +63,7 @@ function quietUser(string $passwordHash): object
 /** What a page is given to prove these facts came from the customer's server. */
 function signing(Suite $suite): void
 {
-    $secret = 'rp_sign_8Zb1nQ3kR7tVxLmPzWd4Yf6HjN0sCgAe2uKpTiOr5XQ';
+    $secret = 'rp_sign_EXAMPLE_ONLY_not_a_real_signing_secret';
     $key = 'rp_device_Qm9vdHN0cmFwRXhhbXBsZTEyMw';
     $at = new DateTimeImmutable('2026-12-01T09:00:00Z');
     $refused = static fn (callable $call): bool => raises($call, InvalidArgumentException::class);
