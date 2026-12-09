@@ -54,9 +54,8 @@ final class Sender
         $this->retryAfterMs = null;
         $body = (string) json_encode($batch);
         $headers = $this->settings->headers + ['Content-Type' => 'application/json'];
-        // Only where the installation has it. composer.json does not require
-        // ext-zlib, so calling it unconditionally turns a large report into a
-        // fatal error on a PHP this package says it supports.
+        // Only where the installation has it: composer.json does not require
+        // ext-zlib, so calling it always is fatal on a PHP this package supports.
         if (strlen($body) >= self::GZIP_FROM_BYTES && function_exists('gzencode')) {
             $compressed = @gzencode($body);
             if (is_string($compressed)) {
