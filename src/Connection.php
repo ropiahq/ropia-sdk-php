@@ -88,8 +88,9 @@ final class Connection
     /**
      * Brings the ruleset up to date.
      *
-     * @return bool Whether a ruleset is now held. It never raises: an
-     * application starts whether or not Ropia is reachable.
+     * @return bool Whether a ruleset is now held. A false leaves the reason
+     * in `status()->lastError`. It never raises: an application starts
+     * whether or not Ropia is reachable.
      */
     public function connect(): bool
     {
@@ -97,7 +98,18 @@ final class Connection
             return $this->evaluator !== null;
         }
         if ($this->listener !== null) {
-            return $this->listen($this->evaluator === null ? $this->settings->connectTimeoutMs / 1000 : 0.0);
+            if ($this->evaluator !== null) {
+                return $this->listen(0.0);
+            }
+            $held = $this->listen($this->settings->connectTimeoutMs / 1000);
+            // A stream that opens and then says nothing still answers false,
+            // and a false with no error leaves the caller nothing to read.
+            if (!$held) {
+                $this->listener->noAnswer();
+                $this->connected = $this->listener->connected();
+            }
+
+            return $held;
         }
         $this->adopt($this->feed->current());
         $this->connected = $this->feed->lastError() === null;
