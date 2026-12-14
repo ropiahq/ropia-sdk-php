@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ropia\Tests;
 
+use Ropia\Connection;
 use Ropia\Delivery\Listener;
 use Ropia\Delivery\MemoryStore;
 use Ropia\Delivery\Poll;
@@ -20,6 +21,7 @@ function connecting(Suite $suite): void
     aSilentStreamIsGivenUpOn($suite);
     listeningForNoTimeStillTakesATurn($suite);
     aRopiaThatNeverAnswersIsSaidPlainly($suite);
+    aConnectThatBuysNothingSaysWhy($suite);
 }
 
 /** A credential Ropia will not accept is said plainly, in Ropia's own words. */
@@ -90,4 +92,24 @@ function aRopiaThatNeverAnswersIsSaidPlainly(Suite $suite): void
         !str_contains($failure?->getMessage() ?? '', 'answered 0'),
         'and never as a status nobody sent',
     );
+}
+
+/**
+ * A stream can open and then say nothing at all. connect() answers false for
+ * that like any other failure, and a false with no error behind it leaves the
+ * caller with nothing to log.
+ */
+function aConnectThatBuysNothingSaysWhy(Suite $suite): void
+{
+    $ropia = new FakeRopia();
+    $ropia->stream = new FakeStream();
+    $connection = new Connection(
+        settingsFor(new MemoryStore(), updates: 'stream', connectTimeoutMs: 10),
+        $ropia,
+    );
+
+    $suite->check(!$connection->connect(), 'a stream that opens and says nothing holds no ruleset');
+    $suite->same('NETWORK', $connection->status()->lastError?->code(), 'and the false says why');
+    $suite->check($connection->status()->lastError?->fatal === false, 'without giving up on Ropia');
+    $suite->check(!$connection->status()->connected, 'and an open stream that delivered nothing is not connected');
 }
