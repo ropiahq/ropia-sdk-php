@@ -70,7 +70,30 @@ final class Evaluator
      */
     public function flag(string $key, array $context, bool $whenUnknown): FlagResult
     {
-        return $this->decision->of($key, $whenUnknown, new Facts($context));
+        return $this->flagAbout($key, $this->about($context), $whenUnknown);
+    }
+
+    /**
+     * Answers any number of questions about one context, reading its facts
+     * once and remembering the flags and segments already decided. Asking
+     * this evaluator directly starts again for every question.
+     *
+     * @param array<string, mixed> $context Facts about the user.
+     * @internal
+     */
+    public function about(array $context): Facts
+    {
+        return new Facts($context);
+    }
+
+    /**
+     * Whether a flag is on, for a context already read.
+     *
+     * @internal
+     */
+    public function flagAbout(string $key, Facts $facts, bool $whenUnknown): FlagResult
+    {
+        return $this->decision->of($key, $whenUnknown, $facts);
     }
 
     /**
@@ -110,13 +133,23 @@ final class Evaluator
      */
     public function config(string $key, array $context, mixed $whenUnknown): ConfigResult
     {
+        return $this->configAbout($key, $this->about($context), $whenUnknown);
+    }
+
+    /**
+     * A config's value, for a context already read.
+     *
+     * @internal
+     */
+    public function configAbout(string $key, Facts $facts, mixed $whenUnknown): ConfigResult
+    {
         $config = $this->configs[$key] ?? null;
         if ($config === null) {
             return new ConfigResult($whenUnknown, Reason::NOT_FOUND);
         }
         $overrides = $config['overrides'] ?? [];
         if ($overrides !== []) {
-            $targetId = (new Facts($context))->targetId();
+            $targetId = $facts->targetId();
             if ($targetId !== '') {
                 foreach ($overrides as $override) {
                     if ($override['targetId'] === $targetId) {
@@ -138,11 +171,20 @@ final class Evaluator
      */
     public function entitlement(string $key, array $context): Result
     {
+        return $this->entitlementAbout($key, $this->about($context));
+    }
+
+    /**
+     * Whether a plan allows a feature, for a context already read.
+     *
+     * @internal
+     */
+    public function entitlementAbout(string $key, Facts $facts): Result
+    {
         $entitlement = $this->entitlements[$key] ?? null;
         if ($entitlement === null) {
             return new Result(false, Reason::NOT_FOUND);
         }
-        $facts = new Facts($context);
         $override = Override::boolFor($entitlement['overrides'] ?? [], $facts->targetId());
         if ($override !== null) {
             return new Result($override, Reason::TARGET_OVERRIDE);
