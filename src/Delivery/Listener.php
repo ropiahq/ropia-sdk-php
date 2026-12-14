@@ -75,6 +75,15 @@ final class Listener
         return $this->lastError;
     }
 
+    /**
+     * Records a window that passed with nothing delivered, so that a false
+     * from connect() carries a reason rather than nothing at all.
+     */
+    public function noAnswer(): void
+    {
+        $this->lastError ??= new RopiaError('NETWORK', 'Ropia did not answer in time.');
+    }
+
     /** The ruleset the stream has delivered, or what the store held before it opened. */
     public function held(): ?Snapshot
     {
