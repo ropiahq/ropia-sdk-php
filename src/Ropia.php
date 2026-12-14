@@ -46,8 +46,9 @@ final class Ropia
      * `pollIntervalMs`, and only in the one process that takes the refresh.
      *
      * @return bool Whether a ruleset is now held. False means every evaluation
-     * will answer what the caller said to answer while unknown; it never
-     * raises, because an application starts whether or not Ropia is reachable.
+     * will answer what the caller said to answer while unknown, and
+     * `status()->lastError` says why; it never raises, because an application
+     * starts whether or not Ropia is reachable.
      */
     public function connect(): bool
     {
