@@ -54,6 +54,9 @@ final class Answers
     ): array {
         $document = $evaluator->document;
         $at = $now ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        // One of these for the whole set, not one per key: it reads the
+        // context once and remembers what it has already decided.
+        $about = $evaluator->about($context);
 
         $flags = [];
         foreach ($document['flags'] ?? [] as $flag) {
@@ -61,7 +64,7 @@ final class Answers
                 continue;
             }
             $key = (string) $flag['flagKey'];
-            $result = $evaluator->flag($key, $context, false);
+            $result = $evaluator->flagAbout($key, $about, false);
             $flags[$key] = [
                 'reason' => $result->reason->value,
                 'ruleId' => $result->ruleId,
@@ -76,7 +79,7 @@ final class Answers
                 continue;
             }
             $key = (string) $config['configKey'];
-            $result = $evaluator->config($key, $context, null);
+            $result = $evaluator->configAbout($key, $about, null);
             $configs[$key] = ['reason' => $result->reason->value, 'value' => $result->value];
         }
 
@@ -99,7 +102,7 @@ final class Answers
                     continue;
                 }
                 $key = (string) $entitlement['entitlementKey'];
-                $result = $evaluator->entitlement($key, $context);
+                $result = $evaluator->entitlementAbout($key, $about);
                 $allowed[$key] = [
                     'reason' => $result->reason->value,
                     'ruleId' => null,
