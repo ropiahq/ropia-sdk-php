@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ropia\Delivery;
 
+use Ropia\RopiaError;
 use RuntimeException;
 
 /**
@@ -13,7 +14,7 @@ use RuntimeException;
  * worker refreshes it, and the identity every worker here reports as. Only
  * the first is this class's own work; the other two are next door.
  */
-final class FileStore implements Revised
+final class FileStore implements Explained, Revised
 {
     private readonly string $path;
 
@@ -190,6 +191,16 @@ final class FileStore implements Revised
     public function refreshFailed(): void
     {
         $this->claim->failed();
+    }
+
+    public function refreshFailedBecause(RopiaError $failure): void
+    {
+        $this->claim->failed($failure);
+    }
+
+    public function whyRefreshFailed(): ?RopiaError
+    {
+        return $this->claim->turnedAwayBecause();
     }
 
     public function pool(string $proposedHostId): Pool
