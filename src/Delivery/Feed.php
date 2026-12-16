@@ -36,6 +36,12 @@ final class Feed
         $store = $this->settings->store;
         $held = $store->read();
         if (!$this->due($held) || !$store->claimRefresh($this->quietSeconds())) {
+            // This process never asked, so the only reason it can give is the
+            // one left behind by the worker that did.
+            if ($store instanceof Explained) {
+                $this->lastError = $store->whyRefreshFailed() ?? $this->lastError;
+            }
+
             return $held;
         }
         try {
@@ -57,7 +63,11 @@ final class Feed
 
             return $fresh;
         } catch (RopiaError $failure) {
-            $store->refreshFailed();
+            if ($store instanceof Explained) {
+                $store->refreshFailedBecause($failure);
+            } else {
+                $store->refreshFailed();
+            }
             $this->lastError = $failure;
 
             return $held;
