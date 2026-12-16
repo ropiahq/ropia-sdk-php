@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ropia\Tests;
 
 use Ropia\Delivery\Feed;
+use Ropia\Delivery\FileStore;
 use Ropia\Delivery\MemoryStore;
 use Ropia\Ruleset\Document;
 use Ropia\Delivery\Poll;
@@ -23,6 +24,7 @@ function delivery(Suite $suite): void
     aPointerFromTheStoreIsNotUsed($suite);
     aRefreshThatIsNotDueTouchesNothing($suite);
     aFailureLeavesTheRulesetAnswering($suite);
+    aWorkerInsideTheQuietPeriodIsStillToldWhy($suite);
     aDamagedRulesetIsRefused($suite);
 }
 
@@ -145,7 +147,35 @@ function feedFor(FakeRopia $ropia, Store $store, int $pollIntervalMs = 30_000): 
 }
 
 /**
- * Where a ruleset is published is discovered each time, not taken from the
+ * A worker turned away by another's quiet period is still told what went
+ * wrong.
+ *
+ * One worker goes and asks; the rest wait behind the moment it wrote. Under
+ * PHP-FPM every request is a process of its own, so most of them are the ones
+ * waiting, and a false from connect that carried no reason would be what
+ * almost everybody saw.
+ */
+function aWorkerInsideTheQuietPeriodIsStillToldWhy(Suite $suite): void
+{
+    $directory = scratch();
+
+    $asked = new FakeRopia();
+    $asked->willAnswer(DELIVERY, new Reply(404, ''));
+    $asked->willAnswer(RULESET, new Reply(503, '{"error":{"code":"UNAVAILABLE","message":"Ropia is restarting."}}'));
+    $tried = feedFor($asked, new FileStore($directory, 'shared'), pollIntervalMs: 0);
+    $tried->current();
+
+    $suite->same('UNAVAILABLE', $tried->lastError()?->code(), 'the worker that asked is told why');
+
+    // A request later, sharing the directory and nothing else.
+    $waiting = feedFor(new FakeRopia(), new FileStore($directory, 'shared'), pollIntervalMs: 0);
+    $waiting->current();
+
+    $suite->same('UNAVAILABLE', $waiting->lastError()?->code(), 'and so is the one that never got to ask');
+    $suite->same('Ropia is restarting.', $waiting->lastError()?->getMessage(), 'in Ropia\'s own words');
+}
+
+/** Where a ruleset is published is discovered each time, not taken from the
  * store.
  *
  * A pointer kept beside a ruleset names where the environment that wrote it
