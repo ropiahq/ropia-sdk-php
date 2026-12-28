@@ -52,7 +52,7 @@ if (!$ropia->isAllowed('tide-charts', $context)) {
     return $this->upgradePrompt();
 }
 
-if ($ropia->isKilled('ferry-booking')) {
+if ($ropia->isKilled('ks_ferry_booking')) {
     return $this->bookingUnavailable();
 }
 
