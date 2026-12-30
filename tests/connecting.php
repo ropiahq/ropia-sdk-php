@@ -9,8 +9,10 @@ use Ropia\Delivery\Listener;
 use Ropia\Delivery\MemoryStore;
 use Ropia\Delivery\Poll;
 use Ropia\Delivery\Published;
+use Ropia\Delivery\Snapshot;
 use Ropia\Delivery\Stream;
 use Ropia\Delivery\StreamedRuleset;
+use Ropia\Ruleset\Document;
 
 /** Covers opening a stream, and giving up on one that is not working. */
 function connecting(Suite $suite): void
@@ -22,6 +24,7 @@ function connecting(Suite $suite): void
     listeningForNoTimeStillTakesATurn($suite);
     aRopiaThatNeverAnswersIsSaidPlainly($suite);
     aConnectThatBuysNothingSaysWhy($suite);
+    connectingComesBackWhenTheRulesArrive($suite);
 }
 
 /** A credential Ropia will not accept is said plainly, in Ropia's own words. */
@@ -112,4 +115,22 @@ function aConnectThatBuysNothingSaysWhy(Suite $suite): void
     $suite->same('NETWORK', $connection->status()->lastError?->code(), 'and the false says why');
     $suite->check($connection->status()->lastError?->fatal === false, 'without giving up on Ropia');
     $suite->check(!$connection->status()->connected, 'and an open stream that delivered nothing is not connected');
+}
+
+function connectingComesBackWhenTheRulesArrive(Suite $suite): void
+{
+    foreach (['nothing held before' => 0, 'older rules in the store' => 1] as $before => $held) {
+        $store = new MemoryStore();
+        if ($held > 0) {
+            $store->write(new Snapshot(Document::parse(Canonical::document(version: $held)), microtime(true)));
+        }
+        $ropia = new FakeRopia();
+        $ropia->stream = (new FakeStream())->willSend("retry: 3000\n\n", "event: ruleset\ndata: " . Canonical::document(version: 2) . "\n\n");
+        $connection = new Connection(settingsFor($store, updates: 'stream', connectTimeoutMs: 2_000), $ropia);
+        $started = microtime(true);
+        $suite->check($connection->connect(), "connecting succeeds with $before");
+        $suite->same(2, $connection->status()->version, 'with the rules Ropia just sent');
+        $suite->check(microtime(true) - $started < 1.0, 'and does not wait out the timeout');
+        $connection->close();
+    }
 }
