@@ -28,9 +28,7 @@ function device(Suite $suite): void
     foreach (['answers.json', 'answers-maintenance.json'] as $name) {
         /** @var object{document: object, cases: list<object>} $file */
         $file = json_decode((string) file_get_contents($directory . '/' . $name), false, 512, JSON_THROW_ON_ERROR);
-        // Read the config values from the text, the way a real document is
-        // read. Decoded into arrays they lose the difference between an empty
-        // object and an empty list, and a device could be sent either.
+        // Read from the text: arrays cannot tell an empty object from an empty list.
         $text = (string) json_encode($file->document);
         $evaluator = new Evaluator(ConfigValues::inDocument((array) json_decode($text, true), $text));
         foreach ($file->cases as $case) {
