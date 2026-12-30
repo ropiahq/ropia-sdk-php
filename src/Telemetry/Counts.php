@@ -11,8 +11,8 @@ use Ropia\FlagResult;
  *
  * It keeps how often each flag answered what, and how long that took. It never
  * keeps a context value, a user id or a target id. The one identifier it can
- * hold is the subject of an experiment exposure, and only when the application
- * has asked for exposures to be reported.
+ * hold is the subject of an experiment, and only when the application has asked
+ * for assignments to be reported.
  */
 final class Counts
 {
@@ -22,6 +22,8 @@ final class Counts
     private Outcomes $outcomes;
 
     private Exposures $exposures;
+
+    private Goals $goals;
 
     private Attributes $attributes;
 
@@ -44,6 +46,7 @@ final class Counts
         $this->outcomes = new Outcomes();
         $this->attributes = new Attributes();
         $this->exposures = new Exposures();
+        $this->goals = new Goals();
     }
 
     /** True once as many distinct outcomes are held as one report may carry. */
@@ -52,9 +55,15 @@ final class Counts
         return $this->outcomes->full();
     }
 
+    /** How many of your users' ids this holds. */
+    public function people(): int
+    {
+        return count($this->exposures->held()) + count($this->goals->held());
+    }
+
     public function isEmpty(): bool
     {
-        return $this->outcomes->isEmpty();
+        return $this->outcomes->isEmpty() && $this->goals->isEmpty();
     }
 
     /**
@@ -81,6 +90,10 @@ final class Counts
         $this->exposures->add($flagKey, $exposureUnit, $subjectId, $variantId, $now, $runId);
     }
 
+    public function reach(string $goal, string $runId, string $subjectId, float $now): void
+    {
+        $this->goals->add($goal, $runId, $subjectId, $now);
+    }
 
     /**
      * Takes in what another worker counted, so a pool reports once rather than
@@ -94,6 +107,7 @@ final class Counts
     {
         $this->outcomes->absorb($other->outcomes);
         $this->exposures->absorb($other->exposures);
+        $this->goals->absorb($other->goals);
         $this->attributes->absorb($other->attributes);
         $this->contexts = min($this->contexts + $other->contexts, self::MAX_CONTEXTS);
     }
@@ -101,7 +115,8 @@ final class Counts
     /**
      * Everything held, in the shape Ropia validates.
      *
-     * @return array{evaluations: list<array<string, mixed>>, attributes: list<array<string, mixed>>, exposures: list<array<string, string>>, contextCount: int}
+     * @return array{evaluations: list<array<string, mixed>>, attributes: list<array<string, mixed>>,
+     *     exposures: list<array<string, string>>, goals: list<array<string, string>>, contextCount: int}
      */
     public function reported(): array
     {
@@ -109,6 +124,7 @@ final class Counts
             'evaluations' => $this->outcomes->reported(),
             'attributes' => $this->attributes->reported($this->contexts),
             'exposures' => $this->exposures->reported(),
+            'goals' => $this->goals->reported(),
             'contextCount' => $this->contexts,
         ];
     }
@@ -126,6 +142,7 @@ final class Counts
             'version' => $this->version,
             'outcomes' => $this->outcomes->held(),
             'exposures' => $this->exposures->held(),
+            'goals' => $this->goals->held(),
             'attributes' => $this->attributes->held(),
             'contexts' => $this->contexts,
         ];
@@ -143,6 +160,7 @@ final class Counts
         $counts = new self((float) ($held['since'] ?? 0.0), version: is_int($version) ? $version : null);
         $counts->outcomes = new Outcomes(is_array($held['outcomes'] ?? null) ? $held['outcomes'] : []);
         $counts->exposures = new Exposures(is_array($held['exposures'] ?? null) ? $held['exposures'] : []);
+        $counts->goals = new Goals(is_array($held['goals'] ?? null) ? $held['goals'] : []);
         $counts->attributes = new Attributes(is_array($held['attributes'] ?? null) ? $held['attributes'] : []);
         $counts->contexts = (int) ($held['contexts'] ?? 0);
 
