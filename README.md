@@ -72,7 +72,7 @@ if ($maintenance->refuseRequests) {
 | --- | --- | --- |
 | `isOn($key, $context, $whenUnknown)` | whether this flag is on for this context | `$whenUnknown` |
 | `config($key, $whenUnknown, $context)` | the config's value | `$whenUnknown` |
-| `isAllowed($key, $context)` | whether this context may use the entitlement | denied |
+| `isAllowed($key, $context, $denyUnlessCheckedWithinMs)` | whether this context may use the entitlement | denied |
 | `isKilled($key, $blockUnlessCheckedWithinMs)` | whether the guarded path is blocked | not blocked, or blocked where that limit is given |
 | `maintenance()` | whether to refuse requests, and what to answer with | does not refuse |
 
@@ -91,6 +91,18 @@ if ($ropia->isKilled('ks_payouts', blockUnlessCheckedWithinMs: 60_000)) {
 
 That path runs only when Ropia has said, in the last minute, that the switch
 exists and is off. [More about how the SDK knows](docs/offline.md#when-not-knowing-is-not-good-enough).
+
+`isAllowed` has the same limit, for access that must stop when you take it away.
+Without it, someone can still be allowed while your app cannot reach Ropia:
+
+```php
+if (!$ropia->isAllowed('exports', $context, denyUnlessCheckedWithinMs: 60_000)) {
+    return $this->upgradePrompt();
+}
+```
+
+It is then refused, with the reason `RULES_TOO_OLD`, unless Ropia said in the
+last minute that these are the newest rules.
 
 **Use `isOnDetail` for a flag behind an experiment.** The `variantId` is the
 one thing an experiment exists to produce, and without it you have nothing to
