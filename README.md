@@ -25,8 +25,8 @@ use Ropia\Options;
 use Ropia\Ropia;
 
 $ropia = new Ropia(new Options(
-    clientId: $_ENV['ROPIA_CLIENT_ID'],
-    clientSecret: $_ENV['ROPIA_CLIENT_SECRET'],
+    clientId: getenv('ROPIA_CLIENT_ID'),
+    clientSecret: getenv('ROPIA_CLIENT_SECRET'),
     app: new App(name: 'harbour-api'),
 ));
 
@@ -38,6 +38,9 @@ application starts whether or not Ropia is reachable.
 
 Both credentials come from an SDK credential in the Ropia console. The
 credential decides which environment this process reads.
+
+In Symfony, write `$_ENV['ROPIA_CLIENT_ID']` instead of
+`getenv('ROPIA_CLIENT_ID')`, because its `.env` values are only found there.
 
 ## Ask it wherever your app decides something
 
@@ -70,11 +73,24 @@ if ($maintenance->refuseRequests) {
 | `isOn($key, $context, $whenUnknown)` | whether this flag is on for this context | `$whenUnknown` |
 | `config($key, $whenUnknown, $context)` | the config's value | `$whenUnknown` |
 | `isAllowed($key, $context)` | whether this context may use the entitlement | denied |
-| `isKilled($key)` | whether the guarded path is blocked | not blocked |
+| `isKilled($key, $blockUnlessCheckedWithinMs)` | whether the guarded path is blocked | not blocked, or blocked where that limit is given |
 | `maintenance()` | whether to refuse requests, and what to answer with | does not refuse |
 
-The first three each have a twin that also tells you what decided the answer:
-`isOnDetail`, `configDetail`, `isAllowedDetail`.
+The first four each have a twin that also tells you what decided the answer:
+`isOnDetail`, `configDetail`, `isAllowedDetail`, `isKilledDetail`.
+
+`isKilled` answers `false` both for a switch that is off and for one it does
+not know. For work you would rather stop than run by mistake, say how recently
+Ropia must have been heard from:
+
+```php
+if ($ropia->isKilled('ks_payouts', blockUnlessCheckedWithinMs: 60_000)) {
+    return $this->tryAgainLater();
+}
+```
+
+That path runs only when Ropia has said, in the last minute, that the switch
+exists and is off. [More about how the SDK knows](docs/offline.md#when-not-knowing-is-not-good-enough).
 
 **Use `isOnDetail` for a flag behind an experiment.** The `variantId` is the
 one thing an experiment exists to produce, and without it you have nothing to
@@ -131,6 +147,7 @@ that has never held one answers what you said to answer while unknown.
 $status = $ropia->status();
 $status->version;      // the ruleset answering evaluations
 $status->publishedAt;  // when Ropia published it
+$status->checkedAt;    // when Ropia last said it is the newest
 $status->connected;    // whether the last contact succeeded
 $status->updates;      // 'poll' or 'stream'
 $status->gaveUp;       // true when the credential or an option must change
@@ -166,7 +183,7 @@ store.
 | `clientId`, `clientSecret` | how this app signs in. Required |
 | `app` | how this process names itself in the console. Required |
 | `baseUrl` | where Ropia is. Defaults to `https://api.ropia.co`; pass it only for a relay or a Ropia you host |
-| `environment` | the environment this process is meant to read, to catch a credential configured in the wrong place |
+| `environment` | `production`, `staging` or `development`, or the environment's slug or key. A credential for a different environment is then refused |
 | `updates` | `poll` (the default here) or `stream` |
 | `storeDirectory` | where the ruleset file is kept. Set it when `bin/ropia-sync` and your application do not share a temporary directory |
 | `store` | where the ruleset lives between requests, if a file is not what you want |
