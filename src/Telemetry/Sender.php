@@ -33,13 +33,6 @@ final class Sender
     /** Ropia refused the credential, so sending anything else is pointless. */
     public const REFUSED = 'refused';
 
-    /**
-     * @param array<string, mixed> $batch
-     * @return self::ACCEPTED|self::LATER|self::REFUSED What became of it. A
-     * batch that may yet be taken is the caller's to keep: Ropia limits how
-     * many reports one runtime may send a minute, and a report dropped
-     * because of that is counting nobody will ever see.
-     */
     /** How long Ropia asked this runtime to wait, from the last send. */
     private ?int $retryAfterMs = null;
 
@@ -49,6 +42,10 @@ final class Sender
         return $this->retryAfterMs;
     }
 
+    /**
+     * @param array<string, mixed> $batch
+     * @return self::ACCEPTED|self::LATER|self::REFUSED
+     */
     public function send(array $batch): string
     {
         $this->retryAfterMs = null;
