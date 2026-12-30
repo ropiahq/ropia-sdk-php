@@ -27,6 +27,8 @@ final class FakeRopia implements Http
     /** @var array<string, list<string>> Every body sent to each address, in order, for a test that expects several. */
     public array $postedEach = [];
 
+    public int $tookMs = 0;
+
     /** Queues what an address answers. The last reply queued answers every later request to it. */
     public function willAnswer(string $url, Reply $reply): void
     {
@@ -41,6 +43,7 @@ final class FakeRopia implements Http
         if ($waiting === []) {
             throw new RopiaError('NETWORK', "Ropia could not be reached: nothing is listening at $url.");
         }
+        usleep($this->tookMs * 1000);
 
         return count($waiting) === 1 ? $waiting[0] : array_shift($this->waiting[$url]);
     }
@@ -64,6 +67,7 @@ final class FakeRopia implements Http
     {
         $this->asked[] = 'STREAM ' . $url;
         $this->sent[$url] = $headers;
+        usleep($this->tookMs * 1000);
 
         return $this->stream ?? new FakeStream(503, '', 'text/plain');
     }
