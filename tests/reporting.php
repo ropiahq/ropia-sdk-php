@@ -92,6 +92,7 @@ function reporterFor(Suite $suite, bool $recordExperimentAssignments = false, in
         static fn (string $key, array $context): ?array => isset($context['userId'])
             ? ['unit' => 'user_id', 'subjectId' => (string) $context['userId'], 'runId' => $runId]
             : null,
+        static fn (): array => [],
     );
     $GLOBALS['ropia_ropias'][spl_object_id($reporter)] = $ropia;
 
