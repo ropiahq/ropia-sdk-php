@@ -24,8 +24,10 @@ final class Batch
             'windowEnd' => Window::at(Window::endedAt($counts->since, $now)),
         ] + $counts->reported();
 
-        if ($batch['exposures'] === []) {
-            unset($batch['exposures']);
+        foreach (['exposures', 'goals'] as $optional) {
+            if ($batch[$optional] === []) {
+                unset($batch[$optional]);
+            }
         }
 
         return $batch;
