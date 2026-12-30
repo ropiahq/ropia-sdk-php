@@ -74,9 +74,6 @@ function patches(Suite $suite): void
     );
     $suite->same(Reason::NOT_FOUND, $evaluator->flag('tide-table', [], false)->reason, 'a removed flag is gone');
 
-    // A patch says which document it was worked out from. Applying one to a
-    // different document at the same version would leave this process holding
-    // content nobody else has, under a version everybody shares.
     $forAnother = Patch::parse((string) json_encode([
         'base' => 7,
         'baseChecksum' => 'sha256:' . str_repeat('b', 64),
@@ -99,9 +96,6 @@ function patches(Suite $suite): void
     ]));
     $suite->same(8, Patch::applyTo($held, $forThisOne)['version'], 'and one worked out from this document is taken');
 
-    // Two rulesets that say the same thing, held in different orders. One
-    // built by applying changes arrives in a different order from one that
-    // was downloaded whole, and they must still read as the same.
     $first = Document::parse(Canonical::document([
         'flags' => [Canonical::flag('harbour-map'), Canonical::flag('tide-table')],
     ], version: 9));
