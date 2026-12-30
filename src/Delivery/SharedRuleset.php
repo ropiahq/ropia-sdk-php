@@ -72,9 +72,7 @@ final class SharedRuleset
             if ($held !== null && !$moved && $document['version'] <= $held->version()) {
                 return;
             }
-            // Another environment brings its own pointer as well as its own
-            // versions: where the last one published says nothing about this.
-            $snapshot = new Snapshot($document, microtime(true), $moved ? null : $held?->pointerUrl);
+            $snapshot = new Snapshot($document, microtime(true), checked: $moved ? null : $held?->checked());
             $stored = $this->put($snapshot, $held);
             if ($stored !== null) {
                 $this->binding->settleOn((string) ($document['environmentKey'] ?? ''));
@@ -124,7 +122,7 @@ final class SharedRuleset
             if ($attempt > 0 && Document::sameRules($held->document, $document)) {
                 return true;
             }
-            $stored = $this->put(new Snapshot($document, microtime(true), $held->pointerUrl), $held);
+            $stored = $this->put(new Snapshot($document, microtime(true), checked: $held->checked()), $held);
             if ($stored !== null) {
                 $this->snapshot = $stored;
 
@@ -137,13 +135,7 @@ final class SharedRuleset
         return false;
     }
 
-    /**
-     * Says the ruleset this process holds is still the newest, which is what
-     * keeps the workers beside it from polling for one they already have.
-     * Only for the revision actually held: a stream still serving the
-     * environment its credential has left must not keep another binding's
-     * file looking current.
-     */
+    /** Only for the revision held, or another environment's file would look current. */
     public function confirm(): void
     {
         // A connection told its rules are current is serving that environment,
@@ -151,6 +143,8 @@ final class SharedRuleset
         $held = $this->current();
         if ($held !== null) {
             $this->binding->settleOn($held->environmentKey());
+            // This process reads its own copy, so that has to say so too.
+            $this->snapshot = $held->with(confirmedAt: microtime(true));
         }
         $store = $this->settings->store;
         if ($store instanceof Revised) {
@@ -159,6 +153,18 @@ final class SharedRuleset
             return;
         }
         $store->confirm();
+    }
+
+    public function checked(?Checked $word): void
+    {
+        $held = $this->current();
+        if ($word === null || $held === null || !$word->isAbout($held) || !$word->isLaterThan($held->checked())) {
+            return;
+        }
+        $this->snapshot = $held->with(checked: $word->at);
+        if ($this->settings->store instanceof Dated) {
+            $this->settings->store->checked($word);
+        }
     }
 
     /**
