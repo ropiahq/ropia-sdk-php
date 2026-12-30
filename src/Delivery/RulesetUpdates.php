@@ -6,15 +6,9 @@ namespace Ropia\Delivery;
 
 use Ropia\RopiaError;
 use Ropia\Ruleset\Document;
+use Ropia\Ruleset\Patch;
+use Ropia\Ruleset\RulesetError;
 
-/**
- * Taking a whole ruleset into use, and checking what is held against the one
- * Ropia published.
- *
- * A patch is believed rather than checked, because the ruleset it makes was
- * never received as a whole. These two jobs are one concern: what is checked
- * is what was installed, and the result of a check is another install.
- */
 final class RulesetUpdates
 {
     public function __construct(
@@ -56,10 +50,33 @@ final class RulesetUpdates
         $this->adopt($this->poll->refresh()->document, verified: false);
     }
 
-    /** Counts a patch towards the next check. */
-    public function patchTaken(): void
+    /** @return int|null Zero to reopen the stream. */
+    public function patch(string $data): ?int
     {
+        try {
+            $patch = Patch::parse($data);
+        } catch (RulesetError) {
+            return 0;
+        }
+        $held = $this->shared->current();
+        if ($held !== null && $patch['version'] <= $held->version()) {
+            return null;
+        }
+        if ($held === null || $patch['base'] !== $held->version()) {
+            return 0;
+        }
+        try {
+            $patched = Patch::applyTo($held->document, $patch);
+        } catch (RulesetError) {
+            // Not a reason to stop: what is held still answers and the stream
+            // reopens. Left to escape, this ends the sync process.
+
+            return 0;
+        }
+        $this->shared->take($patched, whole: false);
         $this->check->patchTaken();
+
+        return null;
     }
 
     /** Notes that the stream has nothing else waiting. */
