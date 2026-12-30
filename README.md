@@ -203,7 +203,7 @@ store.
 | `requestTimeoutMs` | how long any one request may take. Default 5 s |
 | `reportUsage` | report how often each flag was checked. On by default |
 | `reportAttributeNames` | also report the names and types of your context's attributes, never their values. Off by default, because a context key can itself be a person |
-| `recordExperimentAssignments` | also report which subject got which variant. Off by default, because it carries end-user ids |
+| `recordExperimentAssignments` | also report which subject got which variant, and who reached its goal. Off by default, because it carries end-user ids |
 | `allowInsecureHttp` | send the credential over plain HTTP to a host that is not this machine |
 | `deviceKey` | the public key an app on a user's device uses, from Device keys in the console. Pass it with `deviceSigningSecret` or not at all |
 | `deviceSigningSecret` | the secret this server signs facts with, from the same device key. It never leaves your server |
