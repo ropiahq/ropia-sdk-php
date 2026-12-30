@@ -15,33 +15,16 @@ use Ropia\FlagResult;
  */
 final class Working
 {
-    /**
-     * What this evaluation has already worked out, so a flag or a segment
-     * several others depend on is decided once rather than once per path to
-     * it. Both belong to the evaluation because both depend on the context.
-     *
-     * @var array<string, FlagResult>
-     */
+    /** @var array<string, FlagResult> */
     private array $flagMemo = [];
 
-    /**
-     * A segment's answer and how far below it the work actually reached, as a
-     * height rather than an absolute depth. An answer worked out near the top
-     * cannot simply be reused further down: the same subtree would cross the
-     * depth limit there and answer differently.
-     *
-     * @var array<string, array{inIt: bool, height: int}>
-     */
+    /** @var array<string, array{inIt: bool, height: int}> Height, not depth, so reuse is safe. */
     private array $segmentMemo = [];
 
     /** The deepest level the subtree being worked out has reached. */
     private int $reached = 0;
 
-    /**
-     * True while a cycle or the depth limit ended a chain early. Such an
-     * answer is true of how it was reached rather than of the context, so it
-     * is returned but never remembered.
-     */
+    /** A cut-short answer depends on the path taken, so never remember it. */
     private bool $truncated = false;
 
     /** What was worked out for a flag already, or null. */
