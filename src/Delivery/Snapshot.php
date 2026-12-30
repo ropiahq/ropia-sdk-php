@@ -10,22 +10,14 @@ final class Snapshot
     public function __construct(
         /** @var array<string, mixed> The document, already read and verified. */
         public readonly array $document,
-        /** When Ropia last confirmed this is the newest version, as seconds since the epoch. */
+        /** Epoch seconds. It only decides when to ask again. */
         public readonly float $confirmedAt,
-        /**
-         * Where published rulesets are listed, as `/v1/sdk/delivery` answered.
-         * Null when Ropia publishes none and the document must come from Ropia
-         * itself.
-         */
-        public readonly ?string $pointerUrl,
-        /**
-         * Which revision of the store this was read at, where the store keeps
-         * them. Null for a snapshot built by this process rather than read.
-         * A version is not enough on its own: a peer correcting a ruleset at
-         * the version held leaves the version and the checksum it advertises
-         * unchanged, and only a revision tells the two apart.
-         */
+        /** Unused. Kept so a store written for an earlier version still works. */
+        public readonly ?string $pointerUrl = null,
+        /** Needed with the version: a peer's correction keeps the same version. */
         public readonly ?int $revision = null,
+        /** Epoch seconds when Ropia last said this is the newest, or null. */
+        public readonly ?float $checked = null,
     ) {
     }
 
@@ -33,6 +25,42 @@ final class Snapshot
     public function version(): int
     {
         return $this->document['version'];
+    }
+
+    public function with(?float $confirmedAt = null, ?int $revision = null, ?float $checked = null): self
+    {
+        return new self(
+            $this->document,
+            $confirmedAt ?? $this->confirmedAt,
+            $this->pointerUrl,
+            $revision ?? $this->revision,
+            $checked ?? $this->checked(),
+        );
+    }
+
+    /** Null if never, or on a snapshot stored by an earlier version. */
+    public function checked(): ?float
+    {
+        return $this->checked ?? null;
+    }
+
+    /** Null if never, or if the clock has since been set back. */
+    public function ageMs(): ?int
+    {
+        $checked = $this->checked();
+        if ($checked === null) {
+            return null;
+        }
+        $age = (int) ceil((microtime(true) - $checked) * 1000);
+
+        // A second of grace: another process may have read the clock.
+        return $age < -1000 ? null : max(0, $age);
+    }
+
+    /** ISO 8601 UTC, or null where the age is not known. */
+    public function checkedAt(): ?string
+    {
+        return $this->ageMs() === null ? null : gmdate('Y-m-d\TH:i:s\Z', (int) $this->checked());
     }
 
     /** Which environment's rules these are. */
