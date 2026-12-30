@@ -16,6 +16,8 @@ final class FakeStream implements EventStream
         private readonly int $status = 200,
         private readonly string $body = '',
         private readonly string $contentType = 'text/event-stream',
+        /** @var array<string, string> */
+        private readonly array $headers = [],
     ) {
     }
 
@@ -36,7 +38,7 @@ final class FakeStream implements EventStream
 
     public function header(string $name): ?string
     {
-        return strtolower($name) === 'content-type' ? $this->contentType : null;
+        return strtolower($name) === 'content-type' ? $this->contentType : $this->headers[strtolower($name)] ?? null;
     }
 
     public function read(float $seconds): ?string
@@ -45,7 +47,7 @@ final class FakeStream implements EventStream
             return $this->body === '' ? '' : $this->body;
         }
 
-        return array_shift($this->chunks);
+        return $this->chunks[0] === null ? null : array_shift($this->chunks);
     }
 
     public function close(): void
