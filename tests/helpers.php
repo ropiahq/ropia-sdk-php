@@ -13,7 +13,6 @@ const ROPIA = 'http://localhost:8081';
 const DELIVERY = ROPIA . '/v1/sdk/delivery';
 const RULESET = ROPIA . '/v1/sdk/ruleset';
 const TELEMETRY = ROPIA . '/v1/sdk/telemetry';
-const POINTER = 'https://cdn.example.test/ws/production/current.json';
 const DOCUMENT_URL = 'https://cdn.example.test/ws/production/7.json';
 
 /** Settings pointing at a Ropia on this machine, which is the one place plain HTTP is allowed. */
