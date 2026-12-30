@@ -51,10 +51,9 @@ final class Stream
     {
         $this->close();
         $this->frames->startAgain();
+        $asked = Moment::now();
         $this->open = $this->opening->accepted($this->ruleset->lastEventId());
-        // Accepted by Ropia, so this connection knows which environment the
-        // credential reads now.
-        $this->ruleset->opened();
+        $this->ruleset->opened($asked, $this->open->header(Checked::HEADER));
         $this->alive->heard();
     }
 
@@ -177,10 +176,14 @@ final class Stream
         return true;
     }
 
-    /** Whether the stream now open has delivered anything, as opposed to merely being accepted. */
-    public function hasCarried(): bool
+    public function carried(): int
     {
-        return $this->frames->hasCarried();
+        return $this->frames->carried();
+    }
+
+    public function hasDelivered(): bool
+    {
+        return $this->isOpen() && $this->ruleset->delivered();
     }
 
     /** Ends the stream. The ruleset it delivered keeps answering evaluations. */
