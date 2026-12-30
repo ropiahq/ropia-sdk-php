@@ -15,30 +15,14 @@ namespace Ropia\Delivery;
  */
 final class StreamBinding
 {
-    /**
-     * Whether this credential has moved to another environment and has yet to
-     * acquire a ruleset for it. Until it does, what the store holds belongs
-     * to the environment it has left, and nothing of it may be used: that
-     * snapshot's pointer names where the old environment publishes, and
-     * asking there confirms the very ruleset this process is leaving behind.
-     */
+    /** Until the new environment has a ruleset, the stored one must not be used. */
     private bool $moved = false;
 
-    /**
-     * Which environment this stream has actually served, once it has served
-     * one. A ruleset for any other belongs to a binding this stream is not
-     * part of, whatever its checksum says.
-     */
     private ?string $serving = null;
 
     /** Which connection this is. Ropia authenticates each one. */
     private int $connection = 0;
 
-    /**
-     * The connection that last settled what this process is serving. A
-     * connection Ropia has just accepted may settle it; once it has, its
-     * later frames may not change it again.
-     */
     private int $settledOn = -1;
 
     /** Opens the record of a new connection. */
