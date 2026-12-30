@@ -16,14 +16,6 @@ use stdClass;
  */
 final class Answers
 {
-    /**
-     * How long a device may hold its answers before it asks again.
-     *
-     * This is the interval, not a bound. How long a change actually takes to
-     * reach a page also depends on the request, on what happens when one is
-     * refused, and on whether anybody is looking at the tab, none of which
-     * anything here decides.
-     */
     public const REFRESH_AFTER_SECONDS = 30;
 
     /**
