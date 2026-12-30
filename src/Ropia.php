@@ -143,20 +143,29 @@ final class Ropia
      * Whether this context may use an entitlement. Denied while unknown.
      *
      * @param array<string, mixed> $context
+     * @param int|null $denyUnlessCheckedWithinMs Also deny unless Ropia said the rules are current
+     * this recently, for work that must stop when access is taken away. At least twice `pollIntervalMs`.
      */
-    public function isAllowed(string $key, array $context = []): bool
+    public function isAllowed(string $key, array $context = [], ?int $denyUnlessCheckedWithinMs = null): bool
     {
-        return $this->isAllowedDetail($key, $context)->value;
+        return $this->isAllowedDetail($key, $context, $denyUnlessCheckedWithinMs)->value;
     }
 
     /**
-     * Takes the same arguments as {@see isAllowed}, and also gives the reason.
+     * Like {@see isAllowed}, with the reason and how old the rules are.
      *
      * @param array<string, mixed> $context
      */
-    public function isAllowedDetail(string $key, array $context = []): Result
-    {
-        return $this->connection->evaluator()?->entitlement($key, $context) ?? new Result(false, Reason::NOT_FOUND);
+    public function isAllowedDetail(
+        string $key,
+        array $context = [],
+        ?int $denyUnlessCheckedWithinMs = null,
+    ): AllowedResult {
+        return AllowedResult::decide(
+            $this->connection->evaluator()?->entitlement($key, $context) ?? new Result(false, Reason::NOT_FOUND),
+            $this->connection->rulesAgeMs(),
+            $denyUnlessCheckedWithinMs,
+        );
     }
 
     /**
