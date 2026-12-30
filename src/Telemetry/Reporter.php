@@ -37,6 +37,8 @@ final class Reporter
      * @param callable(string, array<string, mixed>): ?array{unit: string, subjectId: string} $exposure
      * Which subject an experiment assigned by, asked for only when the
      * application wants assignments reported.
+     * @param callable(string, array<string, mixed>): list<array{runId: string, subjectId: string}> $measuring
+     * The running experiments that measure a goal, with who each one says reached it.
      */
     public function __construct(
         private readonly Settings $settings,
@@ -44,6 +46,7 @@ final class Reporter
         PooledCounts $pooled,
         private $rulesetVersion,
         private $exposure,
+        private $measuring,
     ) {
         $this->pooled = $pooled;
         $this->sending = new Sending($sender, $pooled);
@@ -70,12 +73,7 @@ final class Reporter
         if ($this->stopped) {
             return;
         }
-        // A report says which rules produced its counts, so the window ends
-        // where the rules changed, not where the report happens to go.
-        $version = ($this->rulesetVersion)();
-        if ($version !== $this->counts->version) {
-            $this->rotate($version);
-        }
+        $this->keepToOneVersion();
         $this->counts->record($flagKey, $result, $micros, $context);
         if (
             !$this->settings->recordExperimentAssignments
@@ -89,6 +87,32 @@ final class Reporter
         // be filed against whichever experiment is live when it lands.
         if ($exposure !== null && ($exposure['runId'] ?? '') !== '') {
             $this->counts->expose($flagKey, $exposure['unit'], $exposure['subjectId'], $result->variantId, microtime(true) * 1000, $exposure['runId']);
+        }
+    }
+
+    /**
+     * Records who reached a goal, where the application asked for assignments to be reported.
+     *
+     * @param array<string, mixed> $context
+     */
+    public function reached(string $goal, array $context): void
+    {
+        if ($this->stopped || !$this->settings->recordExperimentAssignments) {
+            return;
+        }
+        $this->keepToOneVersion();
+        foreach (($this->measuring)($goal, $context) as $experiment) {
+            $this->counts->reach($goal, $experiment['runId'], $experiment['subjectId'], microtime(true) * 1000);
+        }
+    }
+
+    private function keepToOneVersion(): void
+    {
+        // A report says which rules produced its counts, so the window ends
+        // where the rules changed, not where the report happens to go.
+        $version = ($this->rulesetVersion)();
+        if ($version !== $this->counts->version) {
+            $this->rotate($version);
         }
     }
 
