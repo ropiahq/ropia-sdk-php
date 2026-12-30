@@ -7,16 +7,7 @@ namespace Ropia\Delivery;
 use Ropia\RopiaError;
 use Ropia\Settings;
 
-/**
- * One round of keeping the ruleset current without holding a connection.
- *
- * Every round asks Ropia where rulesets are published and then asks there,
- * coming back to Ropia itself when that stops answering or when nothing is
- * published. Asking again each round is the point: a process that kept the
- * answer would go on reading what the environment it has since left publishes.
- * This is the path that works in every PHP deployment, because it needs
- * nothing of the process but the moment it is already running in.
- */
+/** One round of keeping the ruleset current without holding a connection. */
 final class Poll
 {
     public function __construct(
@@ -39,32 +30,29 @@ final class Poll
      */
     public function refresh(): Snapshot
     {
-        // Discovered now, not taken from the store: a kept pointer names where
-        // the environment that wrote it publishes, which may no longer be ours.
+        $asked = Moment::now();
         try {
-            $pointerUrl = $this->whereRulesetsArePublished();
+            $reply = $this->newest();
         } catch (RopiaError $failure) {
             if ($failure->fatal) {
                 throw $failure;
             }
             // Publishing is a convenience; Ropia always has the document. A
-            // process holding nothing must start even when discovery is down.
-            $pointerUrl = null;
+            // process holding nothing must start even when this is down.
+            $reply = null;
         }
-        if ($pointerUrl !== null) {
+        $documentUrl = $reply?->json()['documentUrl'] ?? null;
+        if (is_string($documentUrl)) {
             try {
-                return $this->fromPublished($pointerUrl);
+                return $this->fetched($this->published->document($documentUrl), $reply, $asked);
             } catch (RopiaError $failure) {
                 if ($failure->fatal) {
                     throw $failure;
                 }
-                // The published path may have been replaced. Ropia itself
-                // always has the document, so ask it and resolve again next time.
-                $pointerUrl = null;
             }
         }
 
-        return $this->fromRopia($pointerUrl);
+        return $this->fromRopia();
     }
 
     /**
@@ -79,53 +67,36 @@ final class Poll
      */
     public function whereThisVersionIsPublished(?int $timeoutMs = null): ?string
     {
+        $documentUrl = $this->newest($timeoutMs)?->json()['documentUrl'] ?? null;
+
+        return is_string($documentUrl) ? $documentUrl : null;
+    }
+
+    /**
+     * @return Reply|null Null from a relay or an older Ropia.
+     * @throws RopiaError
+     */
+    private function newest(?int $timeoutMs = null): ?Reply
+    {
         $reply = $this->http->get(
             $this->settings->deliveryUrl,
             $this->settings->headers + ['Accept' => 'application/json'],
             min($timeoutMs ?? $this->settings->requestTimeoutMs, $this->settings->requestTimeoutMs),
         );
-        // A Ropia from before published delivery existed.
-        if ($reply->status === 404) {
-            return null;
-        }
-        if ($reply->status !== 200) {
+        if ($reply->status !== 200 && $reply->status !== 404) {
             throw Rejection::of($reply);
         }
-        $documentUrl = $reply->json()['documentUrl'] ?? null;
 
-        return is_string($documentUrl) ? $documentUrl : null;
+        return $reply->status === 404 ? null : $reply;
     }
 
-    private function whereRulesetsArePublished(): ?string
+    /** @param array<string, mixed> $document */
+    private function fetched(array $document, Reply $reply, Moment $asked): Snapshot
     {
-        $reply = $this->http->get(
-            $this->settings->deliveryUrl,
-            $this->settings->headers + ['Accept' => 'application/json'],
-            $this->settings->requestTimeoutMs,
-        );
-        // A Ropia from before published delivery existed.
-        if ($reply->status === 404) {
-            return null;
-        }
-        if ($reply->status !== 200) {
-            throw Rejection::of($reply);
-        }
-        $pointerUrl = $reply->json()['pointerUrl'] ?? null;
+        $snapshot = new Snapshot($document, microtime(true));
+        $word = Checked::said($reply->header(Checked::HEADER), $asked);
 
-        return is_string($pointerUrl) ? $pointerUrl : null;
-    }
-
-    /**
-     * Takes the newest version from where Ropia publishes it.
-     *
-     * @throws RopiaError If the published path could not be read.
-     */
-    private function fromPublished(string $pointerUrl): Snapshot
-    {
-        $pointer = $this->published->pointer($pointerUrl);
-        // No comparison: a version belongs to an environment, and the one a
-        // credential has left answers to the same number. The document says.
-        return new Snapshot($this->published->document($pointer['url']), microtime(true), $pointerUrl);
+        return $word?->isAbout($snapshot) ? $snapshot->with(checked: $word->at) : $snapshot;
     }
 
     /**
@@ -138,16 +109,17 @@ final class Poll
      *
      * @throws RopiaError If Ropia refused, or sent a ruleset that could not be read.
      */
-    private function fromRopia(?string $pointerUrl): Snapshot
+    private function fromRopia(): Snapshot
     {
         // No validator, ever. An ETag is a version and a 304 says "not
         // changed": neither says which environment, and only the document does.
         $headers = $this->settings->headers + ['Accept' => 'application/json'];
+        $asked = Moment::now();
         $reply = $this->http->get($this->settings->rulesetUrl, $headers, $this->settings->requestTimeoutMs);
         if ($reply->status !== 200) {
             throw Rejection::of($reply);
         }
 
-        return new Snapshot(Incoming::document($reply->body), microtime(true), $pointerUrl);
+        return $this->fetched(Incoming::document($reply->body), $reply, $asked);
     }
 }
