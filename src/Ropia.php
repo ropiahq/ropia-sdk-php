@@ -159,10 +159,25 @@ final class Ropia
         return $this->connection->evaluator()?->entitlement($key, $context) ?? new Result(false, Reason::NOT_FOUND);
     }
 
-    /** Whether the guarded path is blocked. A switch that is unknown lets the path run. */
-    public function isKilled(string $key): bool
+    /**
+     * Whether the guarded path is blocked. Without a limit, an unknown switch lets it run.
+     *
+     * @param int|null $blockUnlessCheckedWithinMs Also block unless Ropia said "not triggered"
+     * this recently, for risky work such as payments. At least twice `pollIntervalMs`.
+     */
+    public function isKilled(string $key, ?int $blockUnlessCheckedWithinMs = null): bool
     {
-        return $this->connection->evaluator()?->killSwitch($key)->value ?? false;
+        return $this->isKilledDetail($key, $blockUnlessCheckedWithinMs)->value;
+    }
+
+    /** Like {@see isKilled}, with the reason and how old the rules are. */
+    public function isKilledDetail(string $key, ?int $blockUnlessCheckedWithinMs = null): KillSwitchResult
+    {
+        return KillSwitchResult::decide(
+            $this->connection->evaluator()?->killSwitch($key) ?? new Result(false, Reason::NOT_FOUND),
+            $this->connection->rulesAgeMs(),
+            $blockUnlessCheckedWithinMs,
+        );
     }
 
     /** Whether requests should be refused now, and what to answer them with. */
@@ -199,7 +214,8 @@ final class Ropia
      * that does not use signed contexts, so what the page first showed does
      * not vanish when Ropia answers with none.
      * @return array<string, mixed> The same shape `POST /v1/device/resolve`
-     * answers with, ready for `json_encode`.
+     * answers with, and when Ropia last said the rules behind it are the
+     * newest. Ready for `json_encode`.
      * @throws LogicException Before the first ruleset has arrived: call
      * `connect()` first.
      */
@@ -212,7 +228,8 @@ final class Ropia
             );
         }
 
-        return Answers::build($evaluator, (int) ($evaluator->document['version'] ?? 0), $context, $entitlements, $now);
+        return Answers::build($evaluator, (int) ($evaluator->document['version'] ?? 0), $context, $entitlements, $now)
+            + ['rulesAgeMs' => $this->connection->rulesAgeMs(), 'rulesCheckedAt' => $this->connection->checkedAt()];
     }
 
     /**
