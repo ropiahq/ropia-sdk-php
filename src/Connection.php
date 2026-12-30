@@ -99,9 +99,9 @@ final class Connection
         }
         if ($this->listener !== null) {
             if ($this->evaluator !== null) {
-                return $this->listen(0.0);
+                return $this->listen(null);
             }
-            $held = $this->listen($this->settings->connectTimeoutMs / 1000);
+            $held = $this->listen(null);
             // A stream that opens and then says nothing still answers false,
             // and a false with no error leaves the caller nothing to read.
             if (!$held) {
@@ -119,21 +119,25 @@ final class Connection
     }
 
     /**
-     * Holds the stream for a while, taking anything that arrives into use.
+     * Holds the stream for a while, taking in what arrives.
      *
-     * @param float $seconds How long to give it.
-     * @return bool Whether a ruleset is now held.
-     * @throws LogicException If this client polls, because a polling client
-     * has no stream to hold and quietly doing nothing would hide that.
+     * @param float|null $seconds Null waits until up to date, `connectTimeoutMs` at most.
+     * @return bool Whether a ruleset is held.
+     * @throws LogicException If this client polls.
      */
-    public function listen(float $seconds): bool
+    public function listen(?float $seconds): bool
     {
         $listener = $this->listener;
         if ($listener === null) {
             throw new LogicException('listen() needs updates: "stream". This client polls, so call connect() instead.');
         }
         if (!$this->closed) {
-            $listener->listen($seconds);
+            $most = $this->settings->connectTimeoutMs / 1000;
+            match (true) {
+                $seconds !== null => $listener->listen($seconds),
+                $this->evaluator === null => $listener->listen($most, untilDelivered: true),
+                default => $listener->catchUp($most),
+            };
             $this->adopt($listener->held());
             $this->connected = $listener->connected();
             $this->reportIfNobodyIsWaiting();
@@ -155,7 +159,20 @@ final class Connection
             version: $this->held?->version(),
             publishedAt: $this->held?->document['publishedAt'] ?? null,
             lastError: $error,
+            checkedAt: $this->checkedAt(),
         );
+    }
+
+    /** How long ago Ropia said the rules in use are the newest, or null if not known. */
+    public function rulesAgeMs(): ?int
+    {
+        return $this->held?->ageMs();
+    }
+
+    /** When Ropia last said the rules in use are the newest, or null if not known. */
+    public function checkedAt(): ?string
+    {
+        return $this->held?->checkedAt();
     }
 
     /** Stops refreshing and ends any stream. The ruleset already held keeps answering. */
@@ -189,7 +206,11 @@ final class Connection
         if ($snapshot === null || $snapshot === $this->held) {
             return;
         }
+        $same = $this->held?->document === $snapshot->document;
         $this->held = $snapshot;
+        if ($same) {
+            return;
+        }
         $this->evaluator = new Evaluator($snapshot->document);
         $config = $snapshot->document['maintenanceMode']['config'] ?? [];
         $this->refusing = new Maintenance(
