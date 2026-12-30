@@ -24,25 +24,6 @@ final class Published
     }
 
     /**
-     * Reads the pointer that says which version is newest and where it is.
-     *
-     * @return array{version: int, url: string}
-     * @throws RopiaError If the pointer cannot be reached or cannot be read.
-     */
-    public function pointer(string $url): array
-    {
-        $reply = $this->fetch($url);
-        $pointer = $reply->json();
-        $version = $pointer['version'] ?? null;
-        $at = $pointer['url'] ?? null;
-        if (!is_int($version) || !is_string($at)) {
-            throw new RopiaError('PROTOCOL', 'The published list of rulesets could not be read.');
-        }
-
-        return ['version' => $version, 'url' => $at];
-    }
-
-    /**
      * Downloads one published version.
      *
      * @return array<string, mixed> The document, read and verified.
