@@ -50,11 +50,13 @@ find out whether it should have been.
 
 `isKilled('ks_payouts', blockUnlessCheckedWithinMs: 60_000)` goes by when Ropia
 last said the rules are the newest, not by when they arrived. That is kept in a
-file beside the ruleset, so every worker knows it. A few things follow:
+file beside the ruleset, so every worker knows it.
+`isAllowed('exports', $context, denyUnlessCheckedWithinMs: 60_000)` goes by the
+same time, and refuses where the kill switch would block. A few things follow:
 
 - **Restart `ropia-sync` when you upgrade to 0.2.0.** One still running the old
   version keeps the rules current but does not write down when Ropia said so,
-  and this work stays blocked.
+  and work with either limit stays blocked.
 - **Upgrade a relay to 0.2.0 too**, for the same reason.
 - **After a quiet spell, the first requests may be blocked for a moment.** One
   of them asks Ropia, and the others answer from the older copy until it is
