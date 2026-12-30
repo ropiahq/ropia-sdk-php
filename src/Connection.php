@@ -57,6 +57,7 @@ final class Connection
                 $settings->counts,
                 fn (): ?int => $this->held?->version(),
                 fn (string $key, array $context): ?array => $this->evaluator?->exposure($key, $context),
+                fn (string $goal, array $context): array => $this->evaluator?->measuring($goal, $context) ?? [],
             )
             : null;
     }
