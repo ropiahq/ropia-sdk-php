@@ -21,7 +21,8 @@ function delivery(Suite $suite): void
     publishedPathIsUsed($suite);
     ropiaAnswersWhenNothingIsPublished($suite);
     aDueRefreshReadsTheWholeRuleset($suite);
-    aPointerFromTheStoreIsNotUsed($suite);
+    aLateUploadIsFetchedFromRopia($suite);
+    aCredentialThatMovedIsNoticed($suite);
     aRefreshThatIsNotDueTouchesNothing($suite);
     aFailureLeavesTheRulesetAnswering($suite);
     aWorkerInsideTheQuietPeriodIsStillToldWhy($suite);
@@ -32,8 +33,7 @@ function delivery(Suite $suite): void
 function publishedPathIsUsed(Suite $suite): void
 {
     $ropia = new FakeRopia();
-    $ropia->willAnswer(DELIVERY, new Reply(200, (string) json_encode(['pointerUrl' => POINTER])));
-    $ropia->willAnswer(POINTER, new Reply(200, (string) json_encode(['version' => 7, 'url' => DOCUMENT_URL])));
+    $ropia->willAnswer(DELIVERY, new Reply(200, (string) json_encode(['version' => 7, 'documentUrl' => DOCUMENT_URL])));
     $ropia->willAnswer(DOCUMENT_URL, new Reply(200, Canonical::document(
         ['flags' => [Canonical::flag('harbour-map')]],
         version: 7,
@@ -175,37 +175,25 @@ function aWorkerInsideTheQuietPeriodIsStillToldWhy(Suite $suite): void
     $suite->same('Ropia is restarting.', $waiting->lastError()?->getMessage(), 'in Ropia\'s own words');
 }
 
-/** Where a ruleset is published is discovered each time, not taken from the
- * store.
- *
- * A pointer kept beside a ruleset names where the environment that wrote it
- * publishes. A credential that has since moved reads somewhere else, and that
- * old pointer goes on serving the rules it has left, at a version that may
- * well match. Discovery is authenticated, so what it answers is this
- * credential's environment.
- */
-function aPointerFromTheStoreIsNotUsed(Suite $suite): void
+function aLateUploadIsFetchedFromRopia(Suite $suite): void
 {
     $ropia = new FakeRopia();
-    $ropia->willAnswer(DELIVERY, new Reply(200, (string) json_encode([
-        'version' => 5, 'pointerUrl' => 'https://cdn.example/next/pointer.json', 'documentUrl' => null, 'pointerMaxAgeSeconds' => 5,
-    ])));
-    $ropia->willAnswer('https://cdn.example/next/pointer.json', new Reply(200, (string) json_encode([
-        'version' => 5, 'url' => 'https://cdn.example/next/v5.json',
-    ])));
-    $ropia->willAnswer('https://cdn.example/next/v5.json', new Reply(200, Canonical::document(['environmentKey' => 'next'], version: 5)));
+    $ropia->willAnswer(DELIVERY, new Reply(200, (string) json_encode(['version' => 8, 'documentUrl' => DOCUMENT_URL])));
+    $ropia->willAnswer(DOCUMENT_URL, new Reply(404, ''));
+    $ropia->willAnswer(RULESET, new Reply(200, Canonical::document(version: 8)));
 
+    $suite->same(8, feedFor($ropia, new MemoryStore())->current()?->version(), 'a version whose published copy is late comes from Ropia');
+}
+
+function aCredentialThatMovedIsNoticed(Suite $suite): void
+{
+    $ropia = new FakeRopia();
+    $ropia->willAnswer(DELIVERY, new Reply(200, (string) json_encode(['version' => 5, 'documentUrl' => 'https://cdn.example/next/v5.json'])));
+    $ropia->willAnswer('https://cdn.example/next/v5.json', new Reply(200, Canonical::document(['environmentKey' => 'next'], version: 5)));
     $store = new MemoryStore();
-    // What a process before this one left behind: the old environment's
-    // ruleset, and the old environment's pointer beside it.
-    $store->write(new Snapshot(
-        Document::parse(Canonical::document(['environmentKey' => 'production'], version: 5)),
-        microtime(true),
-        'https://cdn.example/production/pointer.json',
-    ));
+    $store->write(new Snapshot(Document::parse(Canonical::document(['environmentKey' => 'production'], version: 5)), microtime(true)));
 
     $fresh = feedFor($ropia, $store, pollIntervalMs: 0)->current();
 
-    $suite->same('next', $fresh?->environmentKey(), 'the environment this credential actually reads is served');
-    $suite->same(0, $ropia->timesAsked('https://cdn.example/production/pointer.json'), 'and the old pointer is never asked');
+    $suite->same('next', $fresh?->environmentKey(), 'the environment this credential actually reads is served, at a version that matches');
 }
