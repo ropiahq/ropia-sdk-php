@@ -121,6 +121,11 @@ function aHealthyStreamStopsTheWorkersPolling(Suite $suite): void
         'and records that the ruleset held is still the newest',
     );
     $suite->same(5, $store->read()?->version(), 'without writing the document again');
+    $confirmed = $store->read()?->confirmedAt;
+    $behind = streamOf($store, (new FakeStream())->willSend(beat(4)));
+    $behind->open();
+    $behind->pump(0.0);
+    $suite->same($confirmed, $store->read()?->confirmedAt, 'one naming another version puts off nobody\'s poll');
 }
 
 /** A version is not an environment, so nothing is confirmed on a version alone. */
