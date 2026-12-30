@@ -17,16 +17,7 @@ use Ropia\Settings;
  */
 final class ProofSchedule
 {
-    /**
-     * How many changes may be taken as patches before this process checks
-     * what it holds against the whole published document.
-     *
-     * A patch is believed rather than checked: the ruleset it makes was never
-     * received as a whole, so there is nothing to take a checksum over. This
-     * says when to go and look, not how far wrong this process can go: with
-     * no further changes, nothing published, or Ropia out of reach, there is
-     * nothing to look at and what is held stands.
-     */
+    /** A patched ruleset cannot be checksummed, so the whole one is checked this often. */
     private const AFTER_PATCHES = 20;
 
     /** Patches taken since the last ruleset this process proved for itself. */
@@ -35,22 +26,12 @@ final class ProofSchedule
     /** Whether enough has changed that a proof is owed at the next quiet moment. */
     private bool $due = false;
 
-    /**
-     * Whether a heartbeat has been seen since the proof came due. Ropia writes
-     * one every fifteen seconds, and it is the stream saying it has nothing
-     * else for this process right now.
-     */
     private bool $ready = false;
 
     /** Proofs in a row that did not verify what is held. */
     private int $failures = 0;
 
-    /**
-     * No proof is attempted before this reading of the monotonic clock.
-     *
-     * hrtime, not microtime: a wait of thirty seconds measured on the wall
-     * clock is however long the wall clock says once it is corrected.
-     */
+    /** An hrtime reading, not microtime: the wall clock can be corrected. */
     private float $notBefore = 0.0;
 
     public function __construct(private readonly Settings $settings)
@@ -71,9 +52,6 @@ final class ProofSchedule
         if ($this->sinceProved >= self::AFTER_PATCHES) {
             $this->due = true;
         }
-        // A change just arrived, so the stream is not quiet, whatever an
-        // earlier heartbeat said. Proving now would put two requests about
-        // the rules in front of the next change already on its way.
         $this->ready = false;
     }
 
