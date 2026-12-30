@@ -10,7 +10,7 @@ namespace Ropia\Delivery;
  * PHP-FPM, where every request would start with no ruleset and have to
  * download one before it could answer anything.
  */
-final class MemoryStore implements Revised
+final class MemoryStore implements Dated, Revised
 {
     private ?Snapshot $held = null;
 
@@ -42,7 +42,8 @@ final class MemoryStore implements Revised
     private function keep(Snapshot $snapshot): void
     {
         $this->revision++;
-        $this->held = new Snapshot($snapshot->document, $snapshot->confirmedAt, $snapshot->pointerUrl, $this->revision);
+        $said = $snapshot->environmentKey() === $this->held?->environmentKey() ? $this->held->checked() : null;
+        $this->held = $snapshot->with(revision: $this->revision, checked: max($said, $snapshot->checked()));
     }
 
     public function write(Snapshot $snapshot): void
@@ -67,15 +68,14 @@ final class MemoryStore implements Revised
 
     public function confirm(): void
     {
-        if ($this->held !== null) {
-            // The same revision: confirming changes nothing. A new identity
-            // would make the next write look worked out from a lost revision.
-            $this->held = new Snapshot(
-                $this->held->document,
-                microtime(true),
-                $this->held->pointerUrl,
-                $this->held->revision,
-            );
+        // Keep the revision, or the next write looks worked out from a lost one.
+        $this->held = $this->held?->with(confirmedAt: microtime(true));
+    }
+
+    public function checked(Checked $word): void
+    {
+        if ($this->held !== null && $word->isAbout($this->held) && $word->isLaterThan($this->held->checked())) {
+            $this->held = $this->held->with(checked: $word->at);
         }
     }
 
