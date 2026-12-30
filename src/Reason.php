@@ -43,7 +43,7 @@ enum Reason: string
     case PLAN_UNKNOWN = 'PLAN_UNKNOWN';
     /** The kill switch decided whether the guarded path is blocked. */
     case KILL_SWITCH = 'KILL_SWITCH';
-    /** The kill switch was not triggered at last word, and that word is older than the caller allows. */
+    /** Ropia last said to go ahead, but longer ago than the caller allows. */
     case RULES_TOO_OLD = 'RULES_TOO_OLD';
     /** Maintenance mode decided whether requests are refused. */
     case MAINTENANCE = 'MAINTENANCE';
