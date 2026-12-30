@@ -25,6 +25,8 @@ final class Status
         public readonly ?string $publishedAt,
         /** The last failure, or null when nothing has failed since the last success. */
         public readonly ?RopiaError $lastError,
+        /** ISO 8601 UTC, or null. Compare this with now, not `publishedAt`. */
+        public readonly ?string $checkedAt = null,
     ) {
     }
 }
