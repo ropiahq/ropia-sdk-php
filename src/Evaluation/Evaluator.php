@@ -192,12 +192,15 @@ final class Evaluator
         if (($entitlement['active'] ?? false) !== true) {
             return new Result(false, Reason::INACTIVE);
         }
-        $plan = Plan::known($facts->plan() ?? ($this->targetPlans[$facts->targetId()] ?? null));
+        $plan = $facts->plan() ?? ($this->targetPlans[$facts->targetId()] ?? null);
         if ($plan === null) {
-            return new Result(false, Reason::PLAN_UNKNOWN);
+            return new Result(false, Reason::PLAN_MISSING);
         }
+        $included = Plan::includes($entitlement['planAccess'] ?? [], $plan);
 
-        return new Result(($entitlement['planAccess'][$plan] ?? null) === true, Reason::PLAN_ACCESS);
+        return $included === null
+            ? new Result(false, Reason::PLAN_UNKNOWN)
+            : new Result($included, Reason::PLAN_ACCESS);
     }
 
     /** Whether the guarded path is blocked. A switch that is not in the document never blocks it. */
