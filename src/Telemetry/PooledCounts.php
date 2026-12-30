@@ -14,7 +14,12 @@ namespace Ropia\Telemetry;
  */
 final class PooledCounts
 {
+    /** Half what a report can carry, so a busy site loses nobody while one is on its way. */
+    private const SEND_EARLY_AT = 5_000;
+
     private readonly CountsFile $file;
+
+    private bool $nearlyFull = false;
 
     /**
      * @param string $directory Where the ruleset is kept, so counts sit beside
@@ -39,10 +44,11 @@ final class PooledCounts
         if ($counts->isEmpty()) {
             return;
         }
-        $this->file->change(static function (array $pools) use ($counts): array {
+        $this->file->change(function (array $pools) use ($counts): array {
             $key = self::keyFor($counts->version);
             $pools[$key] ??= new Counts($counts->since, version: $counts->version);
             $pools[$key]->absorb($counts);
+            $this->nearlyFull = $this->nearlyFull || $pools[$key]->people() >= self::SEND_EARLY_AT;
 
             return $pools;
         }, $counts->since);
@@ -89,6 +95,7 @@ final class PooledCounts
      */
     public function readyForSending(float $now, callable $build): void
     {
+        $this->nearlyFull = false;
         $this->file->change(static function (array $pools) use ($build, $now, &$outstanding): array {
             foreach ($pools as $counts) {
                 if ($counts->isEmpty()) {
@@ -165,6 +172,12 @@ final class PooledCounts
         }, $now);
 
         return $taken;
+    }
+
+    /** Whether anything added since the last report left too little room to wait for the next. */
+    public function isNearlyFull(): bool
+    {
+        return $this->nearlyFull;
     }
 
     /** When the pool began counting, or null when nothing is there yet. */
