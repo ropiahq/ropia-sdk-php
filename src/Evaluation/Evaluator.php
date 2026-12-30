@@ -126,6 +126,28 @@ final class Evaluator
     }
 
     /**
+     * The running experiments that measure a goal, with the id each one splits this context by.
+     *
+     * @param array<string, mixed> $context
+     * @return list<array{runId: string, subjectId: string}>
+     */
+    public function measuring(string $goal, array $context): array
+    {
+        $found = [];
+        foreach ($this->flags as $key => $flag) {
+            if ($goal === '' || ($flag['experiment']['goal'] ?? null) !== $goal) {
+                continue;
+            }
+            $exposure = $this->exposure((string) $key, $context);
+            if ($exposure !== null && $exposure['runId'] !== '') {
+                $found[] = ['runId' => $exposure['runId'], 'subjectId' => $exposure['subjectId']];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * A config's value for this context's customer.
      *
      * @param array<string, mixed> $context
