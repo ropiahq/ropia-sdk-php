@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Ropia\Delivery;
 
 use Ropia\RopiaError;
-use Ropia\Ruleset\Patch;
-use Ropia\Ruleset\RulesetError;
 use Ropia\Settings;
 
 /**
@@ -24,11 +22,18 @@ final class StreamedRuleset
 
     private readonly RulesetUpdates $updates;
 
+    private Moment $asked;
+
+    private ?Checked $greeting = null;
+
+    private bool $delivered = false;
+
     public function __construct(
         Settings $settings,
         Published $published,
         Poll $poll,
     ) {
+        $this->asked = Moment::now();
         $this->binding = new StreamBinding();
         $this->shared = new SharedRuleset($settings, $this->binding);
         $this->updates = new RulesetUpdates(
@@ -75,21 +80,24 @@ final class StreamedRuleset
         switch ($event->event) {
             case 'ruleset':
                 $this->updates->adopt(Incoming::document($event->data));
+                $this->arrived();
 
                 return null;
             case 'ruleset-available':
                 $url = $event->payload()['url'] ?? null;
                 $this->updates->publishedAt(is_string($url) ? $url : null);
+                $this->arrived();
 
                 return null;
             case 'ruleset-current':
                 $this->shared->confirm();
+                $this->arrived();
 
                 return null;
             case 'ruleset-patch':
-                return $this->patch($event->data);
+                return $this->updates->patch($event->data);
             case 'heartbeat':
-                return $this->heartbeat($event->payload()['version'] ?? 0);
+                return $this->heartbeat($event->payload());
             case 'credential-revoked':
                 return $this->updates->revoked((string) ($event->payload()['reason'] ?? 'revoked'));
             case 'reconnect':
@@ -101,22 +109,35 @@ final class StreamedRuleset
         return null;
     }
 
-    /**
-     * Notices that Ropia keeps naming a version this process has not been
-     * sent.
-     *
-     * @return int|null Zero to open a fresh stream, once it has happened twice
-     * in a row, which rules out a ruleset that is merely on its way.
-     * @throws RopiaError When a proof taken here found what was held was not
-     * what Ropia published.
-     */
-    private function heartbeat(mixed $named): ?int
+    public function delivered(): bool
     {
+        return $this->delivered;
+    }
+
+    private function arrived(): void
+    {
+        $this->delivered = true;
+        $this->shared->checked($this->greeting);
+    }
+
+    /**
+     * @param array<string, mixed> $says
+     * @return int|null Zero to reopen the stream.
+     * @throws RopiaError
+     */
+    private function heartbeat(array $says): ?int
+    {
+        if ($this->asked->clocksParted()) {
+            // When this was sent can no longer be told, so ask afresh.
+            return 0;
+        }
+        $this->shared->checked(Checked::said($says['checked'] ?? null, $this->asked));
+        $named = $says['version'] ?? 0;
         if (!is_int($named) || $named <= ($this->shared->current()?->version() ?? 0)) {
             $this->behind = 0;
-            // Ropia naming the version this process holds is proof it is still
-            // the newest, which is what keeps the workers beside it from polling.
-            $this->shared->confirm();
+            if ($named === $this->shared->current()?->version()) {
+                $this->shared->confirm();
+            }
             // A heartbeat can share a read with the ruleset behind it, so this
             // is when a proof becomes sensible, not when to spend two requests.
             $this->updates->quiet();
@@ -131,38 +152,10 @@ final class StreamedRuleset
         return 0;
     }
 
-    /**
-     * Applies a patch, or asks for a whole document when it cannot be.
-     *
-     * @return int|null Zero to reopen the stream when the patch is onto a
-     * version this process does not hold.
-     */
-    private function patch(string $data): ?int
+    /** @throws RopiaError */
+    public function proveIfDue(float $seconds): void
     {
-        try {
-            $patch = Patch::parse($data);
-        } catch (RulesetError) {
-            return 0;
-        }
-        $held = $this->shared->current();
-        if ($held !== null && $patch['version'] <= $held->version()) {
-            return null;
-        }
-        if ($held === null || $patch['base'] !== $held->version()) {
-            return 0;
-        }
-        try {
-            $patched = Patch::applyTo($held->document, $patch);
-        } catch (RulesetError) {
-            // Not a reason to stop: what is held still answers and the stream
-            // reopens. Left to escape, this ends the sync process.
-
-            return 0;
-        }
-        $this->shared->take($patched, whole: false);
-        $this->updates->patchTaken();
-
-        return null;
+        $this->updates->proveIfDue($seconds);
     }
 
     /**
@@ -170,19 +163,11 @@ final class StreamedRuleset
      * what it sends down a connection it has just accepted is this
      * credential's environment now, whatever this process served before.
      */
-    /**
-     * Checks what is held against the published ruleset, if one is owed and
-     * the caller has time to spend on it.
-     *
-     * @throws RopiaError When what is held differed from what was published.
-     */
-    public function proveIfDue(float $seconds): void
+    public function opened(?Moment $asked = null, ?string $said = null): void
     {
-        $this->updates->proveIfDue($seconds);
-    }
-
-    public function opened(): void
-    {
+        $this->asked = $asked ?? Moment::now();
+        $this->greeting = Checked::said($said, $this->asked);
+        $this->delivered = false;
         $this->binding->opened();
     }
 }
