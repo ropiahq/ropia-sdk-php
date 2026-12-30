@@ -19,12 +19,6 @@ final class Outcomes
     /** Upper bounds of the latency buckets, in microseconds. The last has none. */
     public const BOUNDS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
 
-    /**
-     * The most distinct answers one window may hold.
-     *
-     * A window that fills stops taking new ones and keeps counting the ones
-     * it has, so a runaway key loses its own counts rather than everyone's.
-     */
     private const MAX = 10_000;
 
     /** @param array<string, array<string, mixed>> $counted */
