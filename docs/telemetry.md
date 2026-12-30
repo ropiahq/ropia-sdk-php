@@ -24,6 +24,20 @@ Turning on `recordExperimentAssignments` also sends which subject received
 which variant. That carries the id the experiment assigns by, which identifies
 your end users, so it is off until you say otherwise.
 
+To see which variant did better, give the experiment a goal in the console,
+such as `signed-up`, and say when somebody reaches it:
+
+```php
+$ropia->track('signed-up', ['sessionId' => $sessionId]);
+```
+
+Pass the same id you checked the flag with, or Ropia cannot tell it is the same
+person. Someone who gets an account partway through has no `userId` before it,
+so split that experiment by session and keep the `sessionId` in a cookie.
+`track` sends the id of everyone who reaches the goal while the experiment
+runs. Ropia deletes those it never saw get a variant after two days, and the
+rest 90 days after the experiment ends.
+
 Each record says which run of the experiment it belongs to. A report can be
 held for up to a day when Ropia cannot be reached, and by then you may have
 stopped one experiment on that flag and started another. The run it names is
