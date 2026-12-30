@@ -19,8 +19,7 @@ final class StreamFrames
     /** @var list<ServerEvent> Parsed but not yet acted on. */
     private array $waiting = [];
 
-    /** Whether the stream now open has delivered any bytes at all. */
-    private bool $carried = false;
+    private int $carried = 0;
 
     public function __construct()
     {
@@ -32,7 +31,7 @@ final class StreamFrames
     {
         $this->parser = new EventParser();
         $this->waiting = [];
-        $this->carried = false;
+        $this->carried = 0;
     }
 
     /** Forgets what is waiting, without saying a new connection has begun. */
@@ -44,7 +43,7 @@ final class StreamFrames
     /** Parses what arrived into frames waiting to be acted on. */
     public function take(string $chunk): void
     {
-        $this->carried = true;
+        $this->carried++;
         foreach ($this->parser->push($chunk) as $event) {
             $this->waiting[] = $event;
         }
@@ -56,8 +55,7 @@ final class StreamFrames
         return $this->waiting !== [];
     }
 
-    /** Whether this connection has delivered anything, as opposed to merely being accepted. */
-    public function hasCarried(): bool
+    public function carried(): int
     {
         return $this->carried;
     }
