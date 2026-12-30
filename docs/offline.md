@@ -11,6 +11,7 @@ that has never held one answers what you said to answer while unknown.
 $status = $ropia->status();
 $status->version;      // the ruleset answering evaluations
 $status->publishedAt;  // when Ropia published it
+$status->checkedAt;    // when Ropia last said it is the newest
 $status->connected;    // whether the last contact succeeded
 $status->updates;      // 'poll' or 'stream'
 $status->gaveUp;       // true when the credential or an option must change
@@ -44,3 +45,26 @@ how long that lasts:
 
 What you get is best effort: a change is believed, and the SDK keeps trying to
 find out whether it should have been.
+
+### When not knowing is not good enough
+
+`isKilled('ks_payouts', blockUnlessCheckedWithinMs: 60_000)` goes by when Ropia
+last said the rules are the newest, not by when they arrived. That is kept in a
+file beside the ruleset, so every worker knows it. A few things follow:
+
+- **Restart `ropia-sync` when you upgrade to 0.2.0.** One still running the old
+  version keeps the rules current but does not write down when Ropia said so,
+  and this work stays blocked.
+- **Upgrade a relay to 0.2.0 too**, for the same reason.
+- **After a quiet spell, the first requests may be blocked for a moment.** One
+  of them asks Ropia, and the others answer from the older copy until it is
+  back. With `ropia-sync` running this does not happen.
+- **A store of your own must keep the time too.** One that serializes the whole
+  `Snapshot` already does. One that saves its fields must save
+  `$snapshot->checked()` as well, and give it back as `checked:` when it builds
+  the `Snapshot`. Without it, only the process that asked Ropia can run this
+  work. To take the word that comes with every heartbeat as well, implement
+  `Ropia\Delivery\Dated`.
+- **The time is this machine's clock**, because that is the only one its
+  processes share. If someone sets the clock back, rules look newer by as much
+  until Ropia is heard from again.
