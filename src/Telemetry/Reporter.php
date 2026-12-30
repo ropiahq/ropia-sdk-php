@@ -20,14 +20,7 @@ final class Reporter
 {
     private Counts $counts;
 
-    /**
-     * Windows this process closed because the ruleset changed under them, on
-     * their way to the pool, one per ruleset version it has counted against.
-     * Bounded by how many versions one process sees before it reports, and
-     * held in memory because observing an evaluation must not write a file.
-     *
-     * @var array<string, Counts>
-     */
+    /** @var array<string, Counts> */
     private array $closed = [];
 
     private readonly PooledCounts $pooled;
