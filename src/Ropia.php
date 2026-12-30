@@ -189,6 +189,21 @@ final class Ropia
         );
     }
 
+    /**
+     * Says this user reached a goal, so the console can show which variant of
+     * an experiment did better. Sends nothing unless
+     * `recordExperimentAssignments` is on and a running experiment measures
+     * this goal.
+     *
+     * @param string $goal The goal's key, as the experiment shows it.
+     * @param array<string, mixed> $context The same facts, with the same id,
+     * as the flag was checked with.
+     */
+    public function track(string $goal, array $context): void
+    {
+        $this->connection->reporter()?->reached($goal, $context);
+    }
+
     /** Whether requests should be refused now, and what to answer them with. */
     public function maintenance(): Maintenance
     {
