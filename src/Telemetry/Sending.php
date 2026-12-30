@@ -14,12 +14,7 @@ namespace Ropia\Telemetry;
  */
 final class Sending
 {
-    /**
-     * How long to wait before offering a report again when Ropia did not ask
-     * for a delay. Nothing: a send whose answer was lost is not Ropia asking
-     * this runtime to slow down, and the report is owed. A delay Ropia did
-     * ask for is honoured instead, and by every worker sharing the pool.
-     */
+    /** Zero: a lost answer is not Ropia asking this runtime to slow down. */
     private const RETRY_AFTER_MS = 0;
 
     /** The first report comes early, so a new integration shows in the console within a minute or so. */
