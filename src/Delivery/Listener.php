@@ -29,13 +29,7 @@ final class Listener
     /** When the stream now open was opened, as seconds since the epoch. */
     private float $openedAt = 0.0;
 
-    /**
-     * How long a stream has to have carried before it counts as healthy.
-     * Opening one is not enough: a stream that opens, says the ruleset is
-     * current and closes would otherwise reset the wait every time, and a
-     * fleet would hammer a server that is answering just well enough to look
-     * alive.
-     */
+    /** Opening is not enough: a server that keeps closing streams would be hammered. */
     private const HEALTHY_AFTER_SECONDS = 30.0;
 
     public function __construct(
@@ -52,7 +46,7 @@ final class Listener
      * between pieces of its own work takes in whatever has arrived rather than
      * doing nothing at all.
      */
-    public function listen(float $seconds): void
+    public function listen(float $seconds, bool $untilDelivered = false): void
     {
         $until = microtime(true) + $seconds;
         do {
@@ -60,7 +54,25 @@ final class Listener
                 return;
             }
             $this->turn(max(0.0, $until - microtime(true)));
-        } while (microtime(true) < $until);
+        } while (microtime(true) < $until && !($untilDelivered && $this->stream->hasDelivered()));
+    }
+
+    /** An unreachable Ropia is tried once, so an outage does not slow every job. */
+    public function catchUp(float $seconds): void
+    {
+        $until = microtime(true) + $seconds;
+        do {
+            $carried = $this->stream->carried();
+            $this->turn($this->worthWaiting($seconds, $until) ? max(0.0, $until - microtime(true)) : 0.0);
+            $more = $this->stream->isOpen() && $this->stream->carried() !== $carried;
+        } while (($more || $this->worthWaiting($seconds, $until)) && !$this->gaveUp && microtime(true) < $until);
+    }
+
+    private function worthWaiting(float $seconds, float $until): bool
+    {
+        return $this->stream->isOpen()
+            ? !$this->stream->hasDelivered() && microtime(true) < $this->openedAt + $seconds
+            : $this->failures <= 1 && $this->openAfter < $until;
     }
 
     /** True once nothing but a new credential or a changed option could help. */
@@ -126,7 +138,7 @@ final class Listener
             $this->lastError = null;
             // Sustained, and carrying: a connection that was accepted and
             // then said nothing is not a working stream, however long it lasts.
-            if ($this->stream->hasCarried() && microtime(true) - $this->openedAt >= self::HEALTHY_AFTER_SECONDS) {
+            if ($this->stream->carried() > 0 && microtime(true) - $this->openedAt >= self::HEALTHY_AFTER_SECONDS) {
                 $this->failures = 0;
             }
             if ($again !== null) {
@@ -161,8 +173,7 @@ final class Listener
         // A delay Ropia asked for is a floor with a spread after it, not an
         // instruction to return at the same instant as everybody else.
         $local = random_int(0, (int) $ceiling);
-        // The larger of the two, so a short Retry-After cannot shorten a
-        // backoff that has been growing for a reason.
+        // A short Retry-After must not shorten a backoff that has grown.
         $wait = $failure->retryAfterMs === null
             ? $local
             : max($failure->retryAfterMs + random_int(0, $this->settings->retryBaseMs), $local);
