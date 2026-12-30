@@ -113,10 +113,6 @@ function aContextKeyThatIsAnEndUserIsNeverReportedUnlessAskedFor(Suite $suite): 
         'an end user reached Ropia through an attribute name'
     );
     $suite->same(50, count($reported['evaluations']), 'the evaluations are still counted');
-    // contextCount is the denominator the console divides an attribute's
-    // sightings by, not a count of evaluations. Nothing was sampled, so it is
-    // nothing: counting here would report an attribute nobody gathered as
-    // carried by a share of traffic.
     $suite->same(0, $reported['contextCount'], 'and no context counts towards an attribute sample that was never taken');
 
     // Asked for: the application gets what it turned on, keys and all.
