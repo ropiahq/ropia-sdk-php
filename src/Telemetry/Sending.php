@@ -74,6 +74,9 @@ final class Sending
      */
     public function isDue(float $now): bool
     {
+        if ($this->pooled->isNearlyFull()) {
+            return true;
+        }
         $since = $this->pooled->since();
         if ($since === null) {
             return false;
