@@ -133,10 +133,6 @@ function aPollerAsksNothingItCannotCheck(Suite $suite): void
     $suite->same(null, $ropia->sent[$settings->rulesetUrl]['If-None-Match'] ?? null, 'the first fetch carries no validator');
     $suite->same('next', $fresh->environmentKey(), 'so the environment it actually reads arrives');
 
-    // And never asks it afterwards. A version is the only thing an ETag can
-    // carry, and the environment a credential reads can change under a
-    // process without the number changing with it, so refresh() is not even
-    // told what is held.
     $store->write($fresh);
     $ropia->willAnswer($settings->rulesetUrl, new Reply(200, Canonical::document(['environmentKey' => 'next'], version: 5)));
     $poll->refresh();
