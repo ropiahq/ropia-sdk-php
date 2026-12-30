@@ -38,6 +38,7 @@ require __DIR__ . '/privacy.php';
 require __DIR__ . '/pooling.php';
 require __DIR__ . '/poolfile.php';
 require __DIR__ . '/batches.php';
+require __DIR__ . '/tracking.php';
 require __DIR__ . '/device.php';
 require __DIR__ . '/signing.php';
 
@@ -80,6 +81,7 @@ privacy($suite);
 pooling($suite);
 poolfile($suite);
 batches($suite);
+tracking($suite);
 device($suite);
 signing($suite);
 signedFactsAreMatchedOn($suite);
