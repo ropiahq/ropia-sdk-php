@@ -16,15 +16,7 @@ use Ropia\FlagResult;
  */
 final class Counts
 {
-    /**
-     * Evaluations whose context is looked at for attribute names in one
-     * window.
-     *
-     * It counts evaluations, not callers and not distinct contexts: one
-     * request checking fifty flags with one context counts fifty. Nothing may
-     * read this as "how many different people carried this attribute", which
-     * is why gathering names at all is something the application turns on.
-     */
+    /** Counts evaluations, not distinct callers or contexts. */
     private const MAX_CONTEXTS = 1_000;
 
     private Outcomes $outcomes;
