@@ -25,6 +25,7 @@ function tracking(Suite $suite): void
     noGoalIsSentUntilAskedFor($suite);
     aPoolKeepsTheLatestTimeForEachPerson($suite);
     aBusyPoolSendsEarly($suite);
+    anOlderVersionCannotDropAGoal($suite);
 }
 
 function clientMeasuring(FakeRopia $ropia, bool $recordExperimentAssignments): Ropia
@@ -138,4 +139,20 @@ function aBusyPoolSendsEarly(Suite $suite): void
     $pooled->dropOutstanding('one');
     $worker(5_000, 5_001);
     $suite->check(!$sending->isDue($now), 'and waits again once it is empty');
+}
+
+function anOlderVersionCannotDropAGoal(Suite $suite): void
+{
+    $now = microtime(true) * 1000;
+    $directory = scratch();
+    $pooled = new PooledCounts($directory, 'production');
+    $worker = new Counts($now);
+    $worker->reach('signed-up', 'xrun_1', 'ses_1', $now);
+    $pooled->add($worker);
+    // 0.2.0 writes the file it knows without the goals it found there.
+    $older = serialize(['since' => $now, 'versions' => []]);
+    file_put_contents($directory . '/production.counts2', $older);
+    $kept = $pooled->take($now)[0] ?? new Counts($now);
+    $suite->same(1, count($kept->reported()['goals']), 'a goal survives a 0.2.0 worker beside it');
+    $suite->same($older, file_get_contents($directory . '/production.counts2'), 'and what 0.2.0 counted is left to it');
 }
