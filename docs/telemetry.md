@@ -71,7 +71,10 @@ Set `reportUsage: false` to count and send nothing at all.
 Each version of the SDK pools its counts in a file of its own, and never
 reads another version's. During a rolling deploy the old workers keep
 flushing what they counted for as long as they are running, and the new ones
-count into their own file from the start.
+count into their own file from the start. Restart `bin/ropia-sync` as part of
+the upgrade: one still running the old version sends only the old file. Once
+nothing runs 0.2.0, you can delete the files ending `.counts2` and
+`.counts2.lock` beside the ruleset. They can hold your users' ids.
 
 That means nothing is counted twice while both are running, which is what
 would happen if the new workers also sent the old pool: the two would offer
