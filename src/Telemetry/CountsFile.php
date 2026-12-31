@@ -30,9 +30,9 @@ final class CountsFile
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new RuntimeException("Ropia cannot create the directory it keeps its counts in: $directory");
         }
-        // A file of its own, because the shape changed. An older SDK keeps
-        // flushing `<name>.counts`, and neither generation touches the other.
-        $this->path = $directory . '/' . $name . '.counts2';
+        // Raise the number whenever Counts holds something new. An older SDK
+        // sharing the file would write it back without what it does not know.
+        $this->path = $directory . '/' . $name . '.counts3';
     }
 
     /**
